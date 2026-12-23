@@ -385,6 +385,7 @@ export const QuickAddBar: React.FC = () => {
                 setTimeout(() => setIsInputFocused(false), 200);
               }}
               placeholder={`Add to ${activeList?.name || 'list'} (e.g. "Milk", "Bread")...`}
+              aria-label="Add item to active list"
               className="flex-1 bg-slate-100 dark:bg-slate-800 text-[14px] font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden pr-2"
             />
 

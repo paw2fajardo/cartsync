@@ -138,8 +138,8 @@ export const ShopModeView: React.FC<ShopModeViewProps> = ({ isOpen, onClose }) =
       style={{ backgroundColor: '#000000' }}
     >
       {/* 1. Sticky Top Header Bar */}
-      <header className="sticky top-0 z-20 shrink-0 bg-black border-b border-neutral-800 px-4 pt-safe">
-        <div className="max-w-2xl mx-auto h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-20 shrink-0 bg-black border-b border-neutral-800 px-3 sm:px-4 pt-safe">
+        <div className="max-w-2xl mx-auto h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Active List Title & Remaining Counter */}
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-2">
@@ -162,13 +162,13 @@ export const ShopModeView: React.FC<ShopModeViewProps> = ({ isOpen, onClose }) =
           </div>
 
           {/* Right Action Controls: Keep Awake Toggle & Exit Button */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Battery-Conscious Wake Lock Toggle */}
             <button
               type="button"
               onClick={toggleKeepAwake}
               disabled={!isWakeLockSupported}
-              className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl text-xs font-bold transition-none cursor-pointer border touch-manipulation ${
+              className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-w-[44px] min-h-[44px] rounded-xl text-xs font-bold transition-none cursor-pointer border touch-manipulation ${
                 wakeLockActive
                   ? 'bg-amber-400/20 text-amber-300 border-amber-500/40'
                   : keepAwakeRequested
@@ -201,24 +201,24 @@ export const ShopModeView: React.FC<ShopModeViewProps> = ({ isOpen, onClose }) =
             <button
               type="button"
               onClick={() => openFinishShoppingModal()}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-none shadow-xs active:scale-95 touch-manipulation"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-w-[44px] min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition-none shadow-xs active:scale-95 touch-manipulation"
               title="Finish Shopping Trip"
               aria-label="Finish Shopping Trip"
             >
               <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-              <span className="hidden xs:inline">Finish</span>
+              <span className="hidden sm:inline">Finish</span>
             </button>
 
             {/* Exit Shop Mode Button */}
             <button
               type="button"
               onClick={() => setShowExitConfirm(true)}
-              className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-bold cursor-pointer transition-none touch-manipulation"
+              className="flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-w-[44px] min-h-[44px] rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 text-xs font-bold cursor-pointer transition-none touch-manipulation"
               title="Exit Shop Mode"
               aria-label="Exit Shop Mode"
             >
               <X className="w-4 h-4 stroke-[2.5]" />
-              <span>Exit</span>
+              <span className="hidden sm:inline">Exit</span>
             </button>
           </div>
         </div>

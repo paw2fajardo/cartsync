@@ -163,7 +163,7 @@ export const ListSidebar: React.FC<ListSidebarProps> = ({ isOpen, onClose }) => 
                           <Icon className="w-4 h-4" />
                         </div>
 
-                        <div className="min-w-0 flex-1 pr-20">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="text-sm font-bold text-slate-900 dark:text-white truncate">
                               {list.name}
@@ -203,7 +203,7 @@ export const ListSidebar: React.FC<ListSidebarProps> = ({ isOpen, onClose }) => 
                             e.stopPropagation();
                             setEditingList(list);
                           }}
-                          className="w-10 h-10 min-w-[40px] min-h-[40px] p-2 rounded-xl text-emerald-700/80 hover:text-emerald-800 dark:text-emerald-400/80 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] p-2 rounded-xl text-emerald-700/80 hover:text-emerald-800 dark:text-emerald-400/80 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
                           title={`Edit list "${list.name}"`}
                           aria-label={`Edit list ${list.name}`}
                         >
@@ -218,7 +218,7 @@ export const ListSidebar: React.FC<ListSidebarProps> = ({ isOpen, onClose }) => 
                               e.stopPropagation();
                               setDeletingList(list);
                             }}
-                            className="w-10 h-10 min-w-[40px] min-h-[40px] p-2 rounded-xl text-rose-600/70 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] p-2 rounded-xl text-rose-600/70 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
                             title={`Delete list "${list.name}"`}
                             aria-label={`Delete list ${list.name}`}
                           >

@@ -119,15 +119,16 @@ export const ItemList: React.FC = () => {
 
           {/* Quick Sort Toggle & Shop Mode Trigger */}
           <div className="flex items-center gap-1.5">
-            {/* Shop Mode Icon Button */}
+            {/* Shop Mode Button */}
             <button
               type="button"
               onClick={openShopMode}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
+              className="h-11 min-w-[44px] min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
               title="Enter In-Store Shop Mode (Focus view, high contrast & keep awake)"
               aria-label="Enter Shop Mode"
             >
-              <Zap className="w-4 h-4 fill-white stroke-none" />
+              <Zap className="w-4 h-4 fill-white stroke-none shrink-0" />
+              <span className="hidden sm:inline text-xs font-semibold">Shop</span>
             </button>
 
 
@@ -135,7 +136,7 @@ export const ItemList: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSortBy('category')}
-                className={`flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg transition-all cursor-pointer touch-manipulation ${
+                className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg transition-all cursor-pointer touch-manipulation ${
                   sortBy === 'category'
                     ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -149,7 +150,7 @@ export const ItemList: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSortBy('device')}
-                className={`flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg transition-all cursor-pointer touch-manipulation ${
+                className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg transition-all cursor-pointer touch-manipulation ${
                   sortBy === 'device'
                     ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -183,7 +184,7 @@ export const ItemList: React.FC = () => {
               >
                 <X className="w-4 h-4" />
               </button>
-            ) : (
+            ) : showSearch && activeItems.length <= 8 ? (
               <button
                 type="button"
                 onClick={() => setShowSearch(false)}
@@ -192,7 +193,7 @@ export const ItemList: React.FC = () => {
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
+            ) : null}
           </div>
         )}
       </div>
