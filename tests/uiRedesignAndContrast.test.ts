@@ -120,15 +120,16 @@ describe('CartSync UI Redesign QA Audit: Contrast & Visual Ergonomics', () => {
   });
 
   describe('(b) Mobile Viewport & Ergonomics Verification', () => {
-    it('ListSelector pins "+ New List" button in-canvas with shrink-0 outside scroll container', () => {
-      const filePath = path.join(rootDir, 'src/components/ListSelector.tsx');
-      const content = fs.readFileSync(filePath, 'utf-8');
+    it('ItemList hosts "New list" action inside the header options menu (moved off ListSelector pill strip)', () => {
+      const itemListPath = path.join(rootDir, 'src/components/ItemList.tsx');
+      const itemListContent = fs.readFileSync(itemListPath, 'utf-8');
+      const listSelectorPath = path.join(rootDir, 'src/components/ListSelector.tsx');
+      const listSelectorContent = fs.readFileSync(listSelectorPath, 'utf-8');
 
-      expect(content).toMatch(/openNewListModal[\s\S]*?shrink-0/);
-      const newBtnIndex = content.indexOf('openNewListModal');
-      const overflowIndex = content.indexOf('overflow-x-auto');
-      expect(newBtnIndex).toBeLessThan(overflowIndex);
-      expect(newBtnIndex).toBeGreaterThan(-1);
+      expect(itemListContent).toContain('openNewListModal');
+      expect(itemListContent).toContain('New list');
+      expect(itemListContent).toContain('min-h-[44px]');
+      expect(listSelectorContent).not.toContain('openNewListModal');
     });
 
     it('GroceryItemCard maintains ergonomic touch envelope for circular checkbox', () => {

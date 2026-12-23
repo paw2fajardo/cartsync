@@ -6,6 +6,7 @@ import { GroceryItemCard } from './GroceryItemCard';
 export const CompletedList: React.FC = () => {
   const { completedItems, clearCompleted, uncheckAll, activeList } = useGrocery();
   const [isOpen, setIsOpen] = useState(false);
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false);
 
   if (completedItems.length === 0) return null;
 
@@ -29,24 +30,51 @@ export const CompletedList: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => uncheckAll(activeList?.id)}
-            className="flex items-center gap-1 px-3 py-2 min-h-[38px] text-[11px] font-medium rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-95 transition-all cursor-pointer relative before:absolute before:-inset-1 before:content-[''] touch-manipulation"
-            title="Move all completed back to active list"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Uncheck all</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => clearCompleted(activeList?.id)}
-            className="flex items-center gap-1 px-3 py-2 min-h-[38px] text-[11px] font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all cursor-pointer relative before:absolute before:-inset-1 before:content-[''] touch-manipulation"
-            title="Permanently remove completed items"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear</span>
-          </button>
+          {isConfirmingClear ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  clearCompleted(activeList?.id);
+                  setIsConfirmingClear(false);
+                }}
+                aria-label={`Confirm clearing ${completedItems.length} completed items`}
+                className="flex items-center gap-1 px-3 py-2 min-h-[44px] text-[11px] font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white active:scale-95 transition-all cursor-pointer touch-manipulation"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Confirm clear?</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsConfirmingClear(false)}
+                aria-label="Cancel clearing completed items"
+                className="flex items-center gap-1 px-3 py-2 min-h-[44px] text-[11px] font-medium rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-95 transition-all cursor-pointer touch-manipulation"
+              >
+                <span>Cancel</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => uncheckAll(activeList?.id)}
+                className="flex items-center gap-1 px-3 py-2 min-h-[44px] text-[11px] font-medium rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 active:scale-95 transition-all cursor-pointer relative before:absolute before:-inset-1 before:content-[''] touch-manipulation"
+                title="Move all completed back to active list"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Uncheck all</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsConfirmingClear(true)}
+                className="flex items-center gap-1 px-3 py-2 min-h-[44px] text-[11px] font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 active:scale-95 transition-all cursor-pointer relative before:absolute before:-inset-1 before:content-[''] touch-manipulation"
+                title="Permanently remove completed items"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

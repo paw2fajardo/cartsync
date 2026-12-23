@@ -265,7 +265,7 @@ export const GroceryItemCard: React.FC<GroceryItemCardProps> = ({ item }) => {
               {/* Left Column: Name + Badges + Note + Sub-attribution */}
               <div className="min-w-0 flex-1 pr-1">
                 {/* Main line: Category Dot + Item Name + Quantity Badge + Restored Unavailable Pill */}
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                   {/* Category Accent Indicator: Dot with quick switcher (Option 1A) */}
                   <div
                     className="relative shrink-0 flex items-center"
@@ -372,7 +372,7 @@ export const GroceryItemCard: React.FC<GroceryItemCardProps> = ({ item }) => {
                   </div>
 
                   <span
-                    className={`text-[13px] sm:text-[14px] font-semibold tracking-tight transition-colors truncate ${
+                    className={`text-[13px] sm:text-[14px] font-semibold tracking-tight leading-snug transition-colors line-clamp-2 min-w-0 ${
                       item.completed
                         ? 'line-through text-slate-400 dark:text-slate-500'
                         : 'text-slate-900 dark:text-slate-100 hover:text-emerald-700 dark:hover:text-emerald-400'
@@ -443,11 +443,9 @@ export const GroceryItemCard: React.FC<GroceryItemCardProps> = ({ item }) => {
                       >
                         <Minus className="w-2.5 h-2.5 stroke-[2.5]" />
                       </button>
-                      {item.quantity > 1 && (
-                        <span className="text-[10px] font-bold text-slate-800 dark:text-slate-100 px-1 select-none">
-                          {item.quantity}
-                        </span>
-                      )}
+                      <span className="min-w-[16px] text-center text-[10px] font-bold text-slate-800 dark:text-slate-100 px-1 select-none tabular-nums">
+                        {item.quantity}
+                      </span>
                       <button
                         type="button"
                         onClick={() => incrementItem(item.id)}

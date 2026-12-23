@@ -213,19 +213,19 @@ describe('Rename & Edit List Feature Verification (EDIT_LIST_SPEC.md QA Matrix)'
 
   // TC-07: Touch Envelope & Ergonomics
   it('TC-07: Touch Envelope & Ergonomics - checks Pencil triggers in ListSelector and ListSidebar', () => {
-    const listSelectorContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSelector.tsx'), 'utf-8');
+    const itemListContent = fs.readFileSync(path.join(rootDir, 'src/components/ItemList.tsx'), 'utf-8');
     const listSidebarContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSidebar.tsx'), 'utf-8');
     const editModalContent = fs.readFileSync(path.join(rootDir, 'src/components/EditListModal.tsx'), 'utf-8');
 
-    // ListSelector trigger check
-    expect(listSelectorContent).toContain('Pencil');
-    expect(listSelectorContent).toContain('setEditingList(activeList)');
-    expect(listSelectorContent).toContain('Edit active list');
+    // ItemList trigger check (Option A from issue #34)
+    expect(itemListContent).toContain('Pencil');
+    expect(itemListContent).toContain('setEditingList(activeList)');
+    expect(itemListContent).toContain('Edit active list');
 
     // ListSidebar trigger check
     expect(listSidebarContent).toContain('Pencil');
     expect(listSidebarContent).toContain('setEditingList(list)');
-    expect(listSidebarContent).toContain('pr-20');
+    expect(listSidebarContent).not.toContain('pr-20');
     expect(listSidebarContent).toContain('e.stopPropagation()');
 
     // EditListModal interactive controls check
@@ -666,20 +666,19 @@ describe('Rename & Edit List Feature Verification (EDIT_LIST_SPEC.md QA Matrix)'
     expect(updateListBody).toContain('setLists((prev)');
   });
 
-  // TC-23: ListSelector.tsx — edit trigger always visible (even with 1 list)
-  it('TC-23: ListSelector edit trigger visible for single list - no canDelete guard on edit button', () => {
-    const listSelectorContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSelector.tsx'), 'utf-8');
+  // TC-23: ItemList.tsx — edit trigger always visible (even with 1 list)
+  it('TC-23: ItemList edit trigger visible for single list - no canDelete guard on edit button', () => {
+    const itemListContent = fs.readFileSync(path.join(rootDir, 'src/components/ItemList.tsx'), 'utf-8');
 
     // Edit button must be guarded only by `activeList`, NOT by `canDeleteActive`
     // canDeleteActive gates the delete button; edit button is always visible
-    expect(listSelectorContent).toContain('canDeleteActive');
+    expect(itemListContent).toContain('canDeleteActive');
 
-    // The edit button should be inside `{activeList && (` — not inside `{canDeleteActive && activeList && (`
     // Verify the edit button triggers setEditingList(activeList)
-    expect(listSelectorContent).toContain('setEditingList(activeList)');
+    expect(itemListContent).toContain('setEditingList(activeList)');
 
     // Delete button is the one gated by canDeleteActive
-    expect(listSelectorContent).toContain('{canDeleteActive && activeList && (');
+    expect(itemListContent).toContain('{canDeleteActive && (');
   });
 
   // TC-24: ListSidebar edit trigger — stop propagation prevents accidental list switch

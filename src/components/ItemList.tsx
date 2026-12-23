@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { Search, ShoppingBasket, X, Layers, Smartphone, Zap } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Search, ShoppingBasket, X, Layers, Smartphone, Zap, MoreHorizontal, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useGrocery } from '../context/GroceryContext';
 import { useDevice } from '../context/DeviceContext';
 import { GroceryItemCard } from './GroceryItemCard';
+import { EditListModal } from './EditListModal';
+import { DeleteListModal } from './DeleteListModal';
 import { CATEGORY_COLORS } from '../utils/smartCategorizer';
-import { ItemCategory } from '../types';
+import { ItemCategory, GroceryList } from '../types';
 import { useSwipeListNavigation } from '../hooks/useSwipeListNavigation';
 
 export const ItemList: React.FC = () => {
@@ -18,11 +20,29 @@ export const ItemList: React.FC = () => {
     setActiveListId,
     items,
     openShopMode,
+    openNewListModal,
   } = useGrocery();
   const { device, activeHouseholdDevices } = useDevice();
   const [showSearch, setShowSearch] = useState(false);
   const [sortBy, setSortBy] = useState<'category' | 'device'>('category');
   const [swipeTransition, setSwipeTransition] = useState<'left' | 'right' | null>(null);
+  const [showListMenu, setShowListMenu] = useState(false);
+  const [editingList, setEditingList] = useState<GroceryList | null>(null);
+  const [deletingList, setDeletingList] = useState<GroceryList | null>(null);
+  const listMenuRef = useRef<HTMLDivElement>(null);
+
+  const canDeleteActive = lists.length > 1;
+
+  useEffect(() => {
+    if (!showListMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (listMenuRef.current && !listMenuRef.current.contains(e.target as Node)) {
+        setShowListMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showListMenu]);
 
   // Helper to resolve device display name & color for an item
   const getDeviceMeta = (item: typeof activeItems[0]) => {
@@ -108,26 +128,86 @@ export const ItemList: React.FC = () => {
       <div className="sticky top-14 z-20 -mx-4 px-4 py-2 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/60 dark:border-slate-800/60 shadow-xs space-y-2">
         {/* Header Toolbar: Quick Sort Toggle & Active Counter */}
         <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
               {activeList?.name || 'Items'}
             </span>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
               {activeItems.length} active
             </span>
+            {activeList && (
+              <div className="relative shrink-0" ref={listMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowListMenu((prev) => !prev)}
+                  className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+                  title="List options"
+                  aria-label="List options"
+                  aria-expanded={showListMenu}
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+                {showListMenu && (
+                  <div className="absolute left-0 top-full mt-1 w-44 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg py-1 z-30">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowListMenu(false);
+                        openNewListModal();
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center gap-2 cursor-pointer touch-manipulation"
+                      title="Create a new shopping list"
+                      aria-label="Create new list"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>New list</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowListMenu(false);
+                        setEditingList(activeList);
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center gap-2 cursor-pointer touch-manipulation"
+                      title={`Edit active list "${activeList.name}"`}
+                      aria-label={`Edit list ${activeList.name}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>Edit list</span>
+                    </button>
+                    {canDeleteActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowListMenu(false);
+                          setDeletingList(activeList);
+                        }}
+                        className="w-full min-h-[44px] px-3 py-2 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2 cursor-pointer touch-manipulation"
+                        title={`Delete active list "${activeList.name}"`}
+                        aria-label={`Delete list ${activeList.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete list</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Quick Sort Toggle & Shop Mode Trigger */}
           <div className="flex items-center gap-1.5">
-            {/* Shop Mode Icon Button */}
+            {/* Shop Mode Button */}
             <button
               type="button"
               onClick={openShopMode}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
+              className="h-11 min-w-[44px] min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
               title="Enter In-Store Shop Mode (Focus view, high contrast & keep awake)"
               aria-label="Enter Shop Mode"
             >
-              <Zap className="w-4 h-4 fill-white stroke-none" />
+              <Zap className="w-4 h-4 fill-white stroke-none shrink-0" />
+              <span className="hidden sm:inline text-xs font-semibold">Shop</span>
             </button>
 
 
@@ -135,7 +215,7 @@ export const ItemList: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSortBy('category')}
-                className={`flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg transition-all cursor-pointer touch-manipulation ${
+                className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg transition-all cursor-pointer touch-manipulation ${
                   sortBy === 'category'
                     ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -149,7 +229,7 @@ export const ItemList: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSortBy('device')}
-                className={`flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg transition-all cursor-pointer touch-manipulation ${
+                className={`flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg transition-all cursor-pointer touch-manipulation ${
                   sortBy === 'device'
                     ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 font-bold shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -183,7 +263,7 @@ export const ItemList: React.FC = () => {
               >
                 <X className="w-4 h-4" />
               </button>
-            ) : (
+            ) : showSearch && activeItems.length <= 8 ? (
               <button
                 type="button"
                 onClick={() => setShowSearch(false)}
@@ -192,7 +272,7 @@ export const ItemList: React.FC = () => {
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
+            ) : null}
           </div>
         )}
       </div>
@@ -265,6 +345,18 @@ export const ItemList: React.FC = () => {
           })}
         </div>
       )}
+
+      <EditListModal
+        list={editingList}
+        isOpen={Boolean(editingList)}
+        onClose={() => setEditingList(null)}
+      />
+
+      <DeleteListModal
+        list={deletingList}
+        isOpen={Boolean(deletingList)}
+        onClose={() => setDeletingList(null)}
+      />
     </div>
   );
 };
