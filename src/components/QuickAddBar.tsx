@@ -372,7 +372,7 @@ export const QuickAddBar: React.FC = () => {
             <History className="w-4 h-4" />
           </button>
 
-          <div className="relative flex-1 flex items-center bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all px-3.5 py-1.5 h-11">
+          <div className="relative flex-1 min-w-0 flex items-center bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200/70 dark:border-slate-700/70 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition-all px-3 sm:px-3.5 py-1.5 h-11">
             <input
               ref={inputRef}
               type="text"
@@ -384,9 +384,9 @@ export const QuickAddBar: React.FC = () => {
                 // Short timeout to allow clicking pill before hiding
                 setTimeout(() => setIsInputFocused(false), 200);
               }}
-              placeholder={`Add to ${activeList?.name || 'list'} (e.g. "Milk", "Bread")...`}
+              placeholder={`Add to ${activeList?.name || 'list'}...`}
               aria-label="Add item to active list"
-              className="flex-1 bg-slate-100 dark:bg-slate-800 text-[14px] font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden pr-2"
+              className="flex-1 min-w-0 bg-slate-100 dark:bg-slate-800 text-[14px] font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden pr-2"
             />
 
 
@@ -431,7 +431,7 @@ export const QuickAddBar: React.FC = () => {
           <button
             type="submit"
             disabled={!inputText.trim()}
-            className="h-11 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-700 dark:hover:bg-emerald-800 active:bg-emerald-900 disabled:opacity-30 text-white text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-700/20 active:scale-95 transition-all shrink-0 cursor-pointer touch-manipulation"
+            className="h-11 min-w-[44px] px-3 sm:px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-700 dark:hover:bg-emerald-800 active:bg-emerald-900 disabled:opacity-30 text-white text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-700/20 active:scale-95 transition-all shrink-0 cursor-pointer touch-manipulation"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span className="hidden sm:inline tracking-tight">Add</span>

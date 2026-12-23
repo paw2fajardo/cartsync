@@ -51,9 +51,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
 
   return (
     <header className="sticky top-0 z-30 bg-white/85 dark:bg-slate-950/85 backdrop-blur-xl border-b border-slate-200/70 dark:border-slate-800/80 transition-colors">
-      <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <div className="max-w-2xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
         {/* Left: Brand Logo & Household Name */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <CartSyncLogo size={32} />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -63,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
               <button
                 type="button"
                 onClick={openRenameModal}
-                className="min-h-[44px] inline-flex items-center px-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline truncate cursor-pointer touch-manipulation"
+                className="hidden sm:inline-flex min-h-[44px] items-center px-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline truncate cursor-pointer touch-manipulation"
                 title="Household Name (Tap to edit/unlock)"
               >
                 {householdName}
@@ -78,7 +78,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
           <button
             type="button"
             onClick={openSyncModal}
-            className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-medium bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer touch-manipulation"
+            className="min-h-[44px] flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-full text-[11px] font-medium bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer touch-manipulation"
             title={
               syncStatus === 'connected' && pendingOutboxCount > 0
                 ? `Sync Status: ${pendingOutboxCount} pending offline change${pendingOutboxCount === 1 ? '' : 's'} (Click for details)`
@@ -131,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center gap-2 shadow-2xs active:scale-95 transition-all cursor-pointer group touch-manipulation"
+            className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100/80 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center gap-1.5 sm:gap-2 shadow-2xs active:scale-95 transition-all cursor-pointer group touch-manipulation"
             title="Open Menu & Household Lists"
             aria-label="Open Navigation Menu"
           >
