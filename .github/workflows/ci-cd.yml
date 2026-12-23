@@ -133,15 +133,89 @@ jobs:
         if: always()
         run: docker rm -f cartsync-smoke || true
 
+  version-bump:
+    name: Auto-Bump Version & Tag
+    needs:
+      - ci
+      - docker-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+    outputs:
+      app_version: ${{ steps.bump.outputs.app_version }}
+      git_commit: ${{ steps.bump.outputs.git_commit }}
+      git_sha: ${{ steps.bump.outputs.git_sha }}
+      major_minor: ${{ steps.bump.outputs.major_minor }}
+      bumped: ${{ steps.bump.outputs.bumped }}
+
+    steps:
+      - name: Checkout repository with full history and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: master
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Calculate, commit, and tag next SemVer version
+        id: bump
+        shell: bash
+        run: |
+          HEAD_MSG="$(git log -1 --format=%B)"
+          EXISTING_TAG="$(git tag --points-at HEAD --list 'v*.*.*' | head -n 1)"
+
+          if [[ "${HEAD_MSG}" == chore\(release\):* || "${HEAD_MSG}" == *"[skip ci]"* ]]; then
+            APP_VERSION="$(node -p "require('./package.json').version")"
+            echo "Skipping bump for release/[skip ci] commit (v${APP_VERSION})."
+            echo "bumped=false" >> "${GITHUB_OUTPUT}"
+          elif [ -n "${EXISTING_TAG}" ]; then
+            APP_VERSION="${EXISTING_TAG#v}"
+            echo "HEAD is already tagged ${EXISTING_TAG}; reusing v${APP_VERSION}."
+            echo "bumped=false" >> "${GITHUB_OUTPUT}"
+          else
+            node scripts/next-version.js --apply
+            APP_VERSION="$(node -p "require('./package.json').version")"
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            git add package.json
+            git commit -m "chore(release): bump version to v${APP_VERSION} [skip ci]"
+            git tag "v${APP_VERSION}"
+            git push origin HEAD:master "refs/tags/v${APP_VERSION}"
+
+            echo "bumped=true" >> "${GITHUB_OUTPUT}"
+            echo "Bumped, committed, and tagged v${APP_VERSION}."
+          fi
+
+          MAJOR_MINOR="$(echo "${APP_VERSION}" | cut -d. -f1,2)"
+          GIT_SHA="$(git rev-parse HEAD)"
+          GIT_COMMIT="$(git rev-parse --short HEAD)"
+
+          echo "app_version=${APP_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "major_minor=${MAJOR_MINOR}" >> "${GITHUB_OUTPUT}"
+          echo "git_sha=${GIT_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "git_commit=${GIT_COMMIT}" >> "${GITHUB_OUTPUT}"
+
   docker-publish:
     name: Build & Push Multi-Arch Image
     needs:
       - ci
       - docker-verify
+      - version-bump
     if: >-
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish == true &&
-       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+      !failure() && !cancelled() &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish == true &&
+        (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))))
     runs-on: ubuntu-latest
     concurrency:
       group: docker-publish
@@ -150,6 +224,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version-bump.outputs.git_sha || github.sha }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -163,16 +239,38 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Resolve release version metadata
+        id: release
+        shell: bash
+        env:
+          BUMPED_VERSION: ${{ needs.version-bump.outputs.app_version }}
+          CI_VERSION: ${{ needs.ci.outputs.app_version }}
+          BUMPED_COMMIT: ${{ needs.version-bump.outputs.git_commit }}
+          CI_COMMIT: ${{ needs.ci.outputs.git_commit }}
+        run: |
+          APP_VERSION="${BUMPED_VERSION:-$CI_VERSION}"
+          GIT_COMMIT="${BUMPED_COMMIT:-$CI_COMMIT}"
+          MAJOR_MINOR="$(echo "${APP_VERSION}" | cut -d. -f1,2)"
+          IS_PRERELEASE="false"
+          if [[ "${APP_VERSION}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "app_version=${APP_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "git_commit=${GIT_COMMIT}" >> "${GITHUB_OUTPUT}"
+          echo "major_minor=${MAJOR_MINOR}" >> "${GITHUB_OUTPUT}"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "Publishing v${APP_VERSION} (${GIT_COMMIT}), prerelease=${IS_PRERELEASE}"
+
       - name: Extract Docker metadata (tags & OCI labels)
         id: docker_meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
-            type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/master' }}
-            type=semver,pattern=v{{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=v${{ steps.release.outputs.app_version }}
+            type=raw,value=${{ steps.release.outputs.major_minor }},enable=${{ steps.release.outputs.is_prerelease == 'false' }}
+            type=raw,value=latest,enable=${{ steps.release.outputs.is_prerelease == 'false' }}
+            type=raw,value=sha-${{ steps.release.outputs.git_commit }},enable=${{ github.ref == 'refs/heads/master' }}
 
       - name: Build and push multi-arch Docker image
         uses: docker/build-push-action@v6
@@ -184,5 +282,5 @@ jobs:
           tags: ${{ steps.docker_meta.outputs.tags }}
           labels: ${{ steps.docker_meta.outputs.labels }}
           build-args: |
-            APP_VERSION=${{ needs.ci.outputs.app_version }}
-            GIT_COMMIT=${{ needs.ci.outputs.git_commit }}
+            APP_VERSION=${{ steps.release.outputs.app_version }}
+            GIT_COMMIT=${{ steps.release.outputs.git_commit }}
