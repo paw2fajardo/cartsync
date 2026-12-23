@@ -129,3 +129,52 @@ export function resolveItemListConflict(
 
   return Array.from(mergedMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
+
+export interface ReconcileAuthoritativeOptions {
+  pendingUpsertIds?: Set<string>;
+  deletedIds?: Set<string>;
+}
+
+/**
+ * Reconciles local items against an authoritative server item list.
+ * - Items in serverItems are merged with local via resolveItemConflict, excluding deletedIds.
+ * - Items only in localItems are preserved only if their ID is in pendingUpsertIds (and not in deletedIds).
+ */
+export function reconcileAuthoritativeItems(
+  localItems: GroceryItem[],
+  serverItems: GroceryItem[],
+  options: ReconcileAuthoritativeOptions = {}
+): GroceryItem[] {
+  const pendingUpsertIds = options.pendingUpsertIds ?? new Set<string>();
+  const deletedIds = options.deletedIds ?? new Set<string>();
+
+  const localMap = new Map<string, GroceryItem>();
+  for (const item of localItems) {
+    if (item && item.id) {
+      localMap.set(item.id, item);
+    }
+  }
+
+  const mergedMap = new Map<string, GroceryItem>();
+
+  // Server items are authoritative: merge with local if present, skipping locally deleted tombstones
+  for (const incoming of serverItems) {
+    if (!incoming || !incoming.id) continue;
+    if (deletedIds.has(incoming.id)) continue;
+    const existing = localMap.get(incoming.id);
+    if (existing) {
+      mergedMap.set(incoming.id, resolveItemConflict(existing, incoming));
+    } else {
+      mergedMap.set(incoming.id, incoming);
+    }
+  }
+
+  // Only preserve local-only items if they have a pending offline upsert in the outbox
+  for (const [id, item] of localMap.entries()) {
+    if (!mergedMap.has(id) && pendingUpsertIds.has(id) && !deletedIds.has(id)) {
+      mergedMap.set(id, item);
+    }
+  }
+
+  return Array.from(mergedMap.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}

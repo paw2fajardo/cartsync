@@ -1,5 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import { resolveItemConflict, resolveItemListConflict } from '../src/utils/conflictResolver';
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  resolveItemConflict,
+  resolveItemListConflict,
+  reconcileAuthoritativeItems,
+} from '../src/utils/conflictResolver';
+import {
+  getDeletedTombstones,
+  addDeletedTombstone,
+  removeDeletedTombstone,
+  pruneDeletedTombstones,
+  LS_DELETED_TOMBSTONES_KEY,
+} from '../src/storage/idb';
 import { GroceryItem } from '../src/types';
 
 describe('Completion-Preserving LWW Conflict Resolution Engine', () => {
@@ -169,5 +180,90 @@ describe('Completion-Preserving LWW Conflict Resolution Engine', () => {
 
     const item3 = resolved.find((i) => i.id === 'item_3');
     expect(item3?.name).toBe('Sourdough Bread');
+  });
+});
+
+describe('Authoritative SYNC_STATE reconciliation & persistent tombstones (Issue #5)', () => {
+  const baseTime = 1700000000000;
+
+  const makeItem = (id: string, name: string, overrides: Partial<GroceryItem> = {}): GroceryItem => ({
+    id,
+    listId: 'list_supermarket',
+    name,
+    quantity: 1,
+    category: 'Produce',
+    completed: false,
+    completedAt: null,
+    completedBy: null,
+    addedBy: { deviceId: 'dev_a', deviceName: 'Device A', color: '#10b981' },
+    createdAt: baseTime,
+    updatedAt: baseTime,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LS_DELETED_TOMBSTONES_KEY);
+    }
+  });
+
+  it('removes local items that were deleted on the server', () => {
+    const localItems = [
+      makeItem('item_keep', 'Milk'),
+      makeItem('item_deleted_on_server', 'Eggs'),
+    ];
+    const serverItems = [makeItem('item_keep', 'Milk')];
+
+    const reconciled = reconcileAuthoritativeItems(localItems, serverItems);
+    expect(reconciled.map((i) => i.id)).toEqual(['item_keep']);
+  });
+
+  it('preserves offline-created items present in pendingUpsertIds', () => {
+    const localItems = [
+      makeItem('item_server', 'Milk'),
+      makeItem('item_offline_add', 'Bananas'),
+      makeItem('item_deleted_on_server', 'Eggs'),
+    ];
+    const serverItems = [makeItem('item_server', 'Milk')];
+
+    const reconciled = reconcileAuthoritativeItems(localItems, serverItems, {
+      pendingUpsertIds: new Set(['item_offline_add']),
+    });
+    expect(reconciled.map((i) => i.id).sort()).toEqual(['item_offline_add', 'item_server']);
+  });
+
+  it('suppresses resurrection of locally deleted items via deletedIds', () => {
+    const localItems = [makeItem('item_keep', 'Milk')];
+    const serverItems = [
+      makeItem('item_keep', 'Milk'),
+      makeItem('item_pending_delete', 'Bread'),
+    ];
+
+    const reconciled = reconcileAuthoritativeItems(localItems, serverItems, {
+      deletedIds: new Set(['item_pending_delete']),
+      pendingUpsertIds: new Set(['item_pending_delete']),
+    });
+    expect(reconciled.map((i) => i.id)).toEqual(['item_keep']);
+  });
+
+  it('persists delete tombstones in localStorage and prunes confirmed-absent IDs', () => {
+    addDeletedTombstone('item_tomb_1');
+    addDeletedTombstone('item_tomb_2');
+    expect(getDeletedTombstones().sort()).toEqual(['item_tomb_1', 'item_tomb_2']);
+
+    // Simulate reload suppression
+    const reconciled = reconcileAuthoritativeItems(
+      [],
+      [makeItem('item_tomb_1', 'Stale'), makeItem('item_live', 'Fresh')],
+      { deletedIds: new Set(getDeletedTombstones()) }
+    );
+    expect(reconciled.map((i) => i.id)).toEqual(['item_live']);
+
+    // Remove one explicitly (e.g., undo) and prune the other once server confirms absent
+    removeDeletedTombstone('item_tomb_1');
+    expect(getDeletedTombstones()).toEqual(['item_tomb_2']);
+
+    pruneDeletedTombstones(['item_tomb_2']);
+    expect(getDeletedTombstones()).toEqual([]);
   });
 });
