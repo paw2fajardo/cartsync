@@ -559,3 +559,37 @@ server.listen(PORT, () => {
     );
   }
 });
+
+let isShuttingDown = false;
+function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Server] Received ${signal}, shutting down gracefully...`);
+  clearInterval(heartbeatInterval);
+
+  wss.clients.forEach((ws) => {
+    try {
+      ws.close(1001, 'Server shutting down');
+    } catch (_) {}
+  });
+
+  wss.close(() => {
+    server.close(() => {
+      cartSyncDb.close();
+      console.log('[Server] Shutdown complete');
+      process.exit(0);
+    });
+  });
+
+  // Fallback force-exit if open sockets stall shutdown
+  const forceTimer = setTimeout(() => {
+    cartSyncDb.close();
+    process.exit(1);
+  }, 5000);
+  if (forceTimer.unref) forceTimer.unref();
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+}

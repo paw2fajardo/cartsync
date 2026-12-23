@@ -73,6 +73,19 @@ export const LS_ITEMS_KEY = 'cartsync_items_v1';
 export const LS_RULES_KEY = 'cartsync_auto_list_rules_v1';
 export const LS_INITIALIZED_KEY = 'cartsync_storage_initialized_v1';
 
+const lsWriteQueues = new Map<string, Promise<void>>();
+
+function enqueueLocalStorageWrite(key: string, updater: () => Promise<void> | void): Promise<void> {
+  const prev = lsWriteQueues.get(key) ?? Promise.resolve();
+  const next = prev
+    .then(() => updater())
+    .catch(() => {
+      // Keep the per-key queue alive if a write fails
+    });
+  lsWriteQueues.set(key, next);
+  return next;
+}
+
 export function getCachedLists(): GroceryList[] {
   try {
     const raw = typeof window !== 'undefined' ? localStorage.getItem(LS_LISTS_KEY) : null;
@@ -132,16 +145,18 @@ export async function saveList(list: GroceryList): Promise<void> {
   }
 
   // Dual-write to localStorage for instant backup & sync consistency
-  try {
-    const lists = await getAllLists();
-    const idx = lists.findIndex((l) => l.id === list.id);
-    if (idx >= 0) {
-      lists[idx] = list;
-    } else {
-      lists.push(list);
-    }
-    localStorage.setItem(LS_LISTS_KEY, JSON.stringify(lists));
-  } catch (_) {}
+  await enqueueLocalStorageWrite(LS_LISTS_KEY, async () => {
+    try {
+      const lists = await getAllLists();
+      const idx = lists.findIndex((l) => l.id === list.id);
+      if (idx >= 0) {
+        lists[idx] = list;
+      } else {
+        lists.push(list);
+      }
+      localStorage.setItem(LS_LISTS_KEY, JSON.stringify(lists));
+    } catch (_) {}
+  });
 }
 
 export async function deleteListFromStorage(listId: string): Promise<void> {
@@ -215,16 +230,18 @@ export async function saveItem(item: GroceryItem): Promise<void> {
     console.warn('IDB fallback to localStorage for saveItem:', err);
   }
 
-  try {
-    const items = await getAllItems();
-    const idx = items.findIndex((i) => i.id === item.id);
-    if (idx >= 0) {
-      items[idx] = item;
-    } else {
-      items.push(item);
-    }
-    localStorage.setItem(LS_ITEMS_KEY, JSON.stringify(items));
-  } catch (_) {}
+  await enqueueLocalStorageWrite(LS_ITEMS_KEY, async () => {
+    try {
+      const items = await getAllItems();
+      const idx = items.findIndex((i) => i.id === item.id);
+      if (idx >= 0) {
+        items[idx] = item;
+      } else {
+        items.push(item);
+      }
+      localStorage.setItem(LS_ITEMS_KEY, JSON.stringify(items));
+    } catch (_) {}
+  });
 }
 
 export async function deleteItemFromStorage(itemId: string): Promise<void> {
@@ -281,16 +298,18 @@ export async function saveAutoListRule(rule: AutoListRule): Promise<void> {
     console.warn('IDB fallback to localStorage for saveAutoListRule:', err);
   }
 
-  try {
-    const rules = await getAllAutoListRules();
-    const idx = rules.findIndex((r) => r.id === rule.id);
-    if (idx >= 0) {
-      rules[idx] = rule;
-    } else {
-      rules.push(rule);
-    }
-    localStorage.setItem(LS_RULES_KEY, JSON.stringify(rules));
-  } catch (_) {}
+  await enqueueLocalStorageWrite(LS_RULES_KEY, async () => {
+    try {
+      const rules = await getAllAutoListRules();
+      const idx = rules.findIndex((r) => r.id === rule.id);
+      if (idx >= 0) {
+        rules[idx] = rule;
+      } else {
+        rules.push(rule);
+      }
+      localStorage.setItem(LS_RULES_KEY, JSON.stringify(rules));
+    } catch (_) {}
+  });
 }
 
 export async function deleteAutoListRuleFromStorage(ruleId: string): Promise<void> {

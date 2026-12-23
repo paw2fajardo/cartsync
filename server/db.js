@@ -9,6 +9,16 @@ const __dirname = path.dirname(__filename);
 // Database path: default to cartsync.db in server directory, or overridden via env
 const DB_PATH = process.env.CART_SYNC_DB_PATH || path.join(__dirname, 'cartsync.db');
 
+export function safeJsonParse(raw, fallback, context = 'unknown') {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    console.warn(`[DB] Failed to parse JSON for ${context}: ${err.message}`);
+    return fallback;
+  }
+}
+
 export class CartSyncDatabase {
   constructor(dbPath = DB_PATH) {
     this.dbPath = dbPath;
@@ -382,12 +392,12 @@ export class CartSyncDatabase {
       note: r.note || undefined,
       completed: Boolean(r.completed),
       completedAt: r.completed_at ? Number(r.completed_at) : null,
-      completedBy: r.completed_by ? JSON.parse(r.completed_by) : null,
-      addedBy: r.added_by ? JSON.parse(r.added_by) : undefined,
+      completedBy: safeJsonParse(r.completed_by, null, `item:${r.id}.completed_by`),
+      addedBy: safeJsonParse(r.added_by, undefined, `item:${r.id}.added_by`),
       createdAt: Number(r.created_at),
       updatedAt: Number(r.updated_at),
       contentUpdatedAt: r.content_updated_at ? Number(r.content_updated_at) : undefined,
-      contributors: r.contributors ? JSON.parse(r.contributors) : [],
+      contributors: safeJsonParse(r.contributors, [], `item:${r.id}.contributors`),
       status: r.status || 'active',
       isUnavailableRevert: Boolean(r.is_unavailable_revert),
       unavailableBy: r.unavailable_by || null,
@@ -468,12 +478,12 @@ export class CartSyncDatabase {
       note: row.note || undefined,
       completed: Boolean(row.completed),
       completedAt: row.completed_at ? Number(row.completed_at) : null,
-      completedBy: row.completed_by ? JSON.parse(row.completed_by) : null,
-      addedBy: row.added_by ? JSON.parse(row.added_by) : undefined,
+      completedBy: safeJsonParse(row.completed_by, null, `item:${row.id}.completed_by`),
+      addedBy: safeJsonParse(row.added_by, undefined, `item:${row.id}.added_by`),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
       contentUpdatedAt: row.content_updated_at ? Number(row.content_updated_at) : undefined,
-      contributors: row.contributors ? JSON.parse(row.contributors) : [],
+      contributors: safeJsonParse(row.contributors, [], `item:${row.id}.contributors`),
       status: row.status || 'active',
       isUnavailableRevert: Boolean(row.is_unavailable_revert),
       unavailableBy: row.unavailable_by || null,
@@ -518,12 +528,12 @@ export class CartSyncDatabase {
       note: row.note || undefined,
       completed: Boolean(row.completed),
       completedAt: row.completed_at ? Number(row.completed_at) : null,
-      completedBy: row.completed_by ? JSON.parse(row.completed_by) : null,
-      addedBy: row.added_by ? JSON.parse(row.added_by) : undefined,
+      completedBy: safeJsonParse(row.completed_by, null, `item:${row.id}.completed_by`),
+      addedBy: safeJsonParse(row.added_by, undefined, `item:${row.id}.added_by`),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
       contentUpdatedAt: row.content_updated_at ? Number(row.content_updated_at) : undefined,
-      contributors: row.contributors ? JSON.parse(row.contributors) : [],
+      contributors: safeJsonParse(row.contributors, [], `item:${row.id}.contributors`),
       status: row.status || 'active',
       isUnavailableRevert: Boolean(row.is_unavailable_revert),
       unavailableBy: row.unavailable_by || null,
