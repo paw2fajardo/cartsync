@@ -666,20 +666,19 @@ describe('Rename & Edit List Feature Verification (EDIT_LIST_SPEC.md QA Matrix)'
     expect(updateListBody).toContain('setLists((prev)');
   });
 
-  // TC-23: ListSelector.tsx — edit trigger always visible (even with 1 list)
-  it('TC-23: ListSelector edit trigger visible for single list - no canDelete guard on edit button', () => {
-    const listSelectorContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSelector.tsx'), 'utf-8');
+  // TC-23: ItemList.tsx — edit trigger always visible (even with 1 list)
+  it('TC-23: ItemList edit trigger visible for single list - no canDelete guard on edit button', () => {
+    const itemListContent = fs.readFileSync(path.join(rootDir, 'src/components/ItemList.tsx'), 'utf-8');
 
     // Edit button must be guarded only by `activeList`, NOT by `canDeleteActive`
     // canDeleteActive gates the delete button; edit button is always visible
-    expect(listSelectorContent).toContain('canDeleteActive');
+    expect(itemListContent).toContain('canDeleteActive');
 
-    // The edit button should be inside `{activeList && (` — not inside `{canDeleteActive && activeList && (`
     // Verify the edit button triggers setEditingList(activeList)
-    expect(listSelectorContent).toContain('setEditingList(activeList)');
+    expect(itemListContent).toContain('setEditingList(activeList)');
 
     // Delete button is the one gated by canDeleteActive
-    expect(listSelectorContent).toContain('{canDeleteActive && activeList && (');
+    expect(itemListContent).toContain('{canDeleteActive && (');
   });
 
   // TC-24: ListSidebar edit trigger — stop propagation prevents accidental list switch

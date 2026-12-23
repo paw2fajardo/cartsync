@@ -92,7 +92,7 @@ describe('Challenger M3: Empirical WCAG 2.5.5 / 2.5.8 Touch Target & Ergonomics 
       expect(quickAdd).toContain('min-h-[44px]');
 
       // Add button
-      expect(quickAdd).toMatch(/h-11\s+px-4/);
+      expect(quickAdd).toMatch(/h-11\s+min-w-\[44px\]\s+px-3\s+sm:px-4/);
 
       // Options tray toggle button
       expect(quickAdd).toMatch(/before:-inset-1/);
