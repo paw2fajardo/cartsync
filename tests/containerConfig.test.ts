@@ -13,7 +13,7 @@ describe('Containerization & Docker Configuration Suite', () => {
     const dockerfile = fs.readFileSync(dockerfilePath, 'utf-8');
 
     // Multi-stage builder & runner
-    expect(dockerfile).toMatch(/FROM node:22-alpine AS builder/i);
+    expect(dockerfile).toMatch(/FROM (--platform=\$BUILDPLATFORM )?node:22-alpine AS builder/i);
     expect(dockerfile).toMatch(/FROM node:22-alpine AS runner/i);
 
     // Build step
