@@ -538,7 +538,17 @@ export const LS_OUTBOX_KEY = 'cartsync_offline_outbox_v1';
 
 export interface OutboxItem {
   id: string; // unique outbox task id
-  type: 'ITEM_UPSERT' | 'ITEM_DELETE' | 'LIST_UPSERT' | 'LIST_DELETE' | 'FINISH_SHOPPING_BATCH';
+  type:
+    | 'ITEM_UPSERT'
+    | 'ITEM_DELETE'
+    | 'LIST_UPSERT'
+    | 'LIST_DELETE'
+    | 'FINISH_SHOPPING_BATCH'
+    | 'AUTO_LIST_RULE_UPSERT'
+    | 'AUTO_LIST_RULE_DELETE'
+    | 'HOUSEHOLD_NAME_UPDATE'
+    | 'ADMIN_PIN_UPDATE'
+    | 'DEVICE_DELETE';
   payload: any;
   createdAt: number;
 }

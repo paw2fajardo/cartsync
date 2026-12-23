@@ -348,9 +348,20 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (data) => {
     try {
       const message = JSON.parse(data.toString());
-      const { type, deviceId, payload, timestamp } = message;
+      const { type, deviceId, payload, timestamp, messageId } = message;
 
       if (!type) return;
+
+      const sendAck = () => {
+        if (messageId && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: 'ACK',
+            messageId,
+            ok: true,
+            timestamp: Date.now(),
+          }));
+        }
+      };
 
       switch (type) {
         case 'DEVICE_PING': {
@@ -372,6 +383,7 @@ wss.on('connection', (ws, req) => {
         case 'DEVICE_DELETE': {
           if (payload && payload.deviceId) {
             cartSyncDb.deleteDevice(payload.deviceId);
+            sendAck();
             const devices = cartSyncDb.getState().devices;
             broadcast({
               type: 'DEVICE_LIST',
@@ -386,6 +398,7 @@ wss.on('connection', (ws, req) => {
         case 'ITEM_UPSERT': {
           if (payload && payload.id) {
             const canonicalItem = cartSyncDb.upsertItem(payload);
+            sendAck();
             broadcast({
               ...message,
               payload: canonicalItem,
@@ -397,6 +410,7 @@ wss.on('connection', (ws, req) => {
         case 'ITEM_DELETE': {
           if (payload && payload.itemId) {
             cartSyncDb.deleteItem(payload.itemId);
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -405,6 +419,7 @@ wss.on('connection', (ws, req) => {
         case 'LIST_UPSERT': {
           if (payload && payload.id) {
             cartSyncDb.upsertList(payload);
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -413,6 +428,7 @@ wss.on('connection', (ws, req) => {
         case 'LIST_DELETE': {
           if (payload && payload.listId) {
             cartSyncDb.deleteList(payload.listId);
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -421,6 +437,7 @@ wss.on('connection', (ws, req) => {
         case 'AUTO_LIST_RULE_UPSERT': {
           if (payload && payload.id) {
             cartSyncDb.upsertAutoListRule(payload);
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -429,6 +446,7 @@ wss.on('connection', (ws, req) => {
         case 'AUTO_LIST_RULE_DELETE': {
           if (payload && payload.ruleId) {
             cartSyncDb.deleteAutoListRule(payload.ruleId);
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -437,6 +455,7 @@ wss.on('connection', (ws, req) => {
         case 'HOUSEHOLD_NAME_UPDATE': {
           if (payload && payload.householdName) {
             const updatedName = cartSyncDb.setHouseholdName(payload.householdName);
+            sendAck();
             broadcast({
               type: 'HOUSEHOLD_NAME_UPDATE',
               deviceId: deviceId || 'server',
@@ -450,6 +469,7 @@ wss.on('connection', (ws, req) => {
         case 'ADMIN_PIN_UPDATE': {
           if (payload) {
             cartSyncDb.setAdminPin(payload.pinHash || null);
+            sendAck();
             broadcast({
               type: 'ADMIN_PIN_UPDATE',
               deviceId: deviceId || 'server',
@@ -480,6 +500,7 @@ wss.on('connection', (ws, req) => {
                 cartSyncDb.upsertAutoListRule(r);
               }
             }
+            sendAck();
             broadcast(message, ws);
           }
           break;
@@ -494,6 +515,7 @@ wss.on('connection', (ws, req) => {
               uncheckedItemIds: payload.uncheckedItemIds || [],
               listId: payload.listId || null,
             });
+            sendAck();
 
             if (updatedState && updatedState.state) {
               // Broadcast state update to all clients including sender
