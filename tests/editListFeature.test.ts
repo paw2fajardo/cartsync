@@ -213,14 +213,14 @@ describe('Rename & Edit List Feature Verification (EDIT_LIST_SPEC.md QA Matrix)'
 
   // TC-07: Touch Envelope & Ergonomics
   it('TC-07: Touch Envelope & Ergonomics - checks Pencil triggers in ListSelector and ListSidebar', () => {
-    const listSelectorContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSelector.tsx'), 'utf-8');
+    const itemListContent = fs.readFileSync(path.join(rootDir, 'src/components/ItemList.tsx'), 'utf-8');
     const listSidebarContent = fs.readFileSync(path.join(rootDir, 'src/components/ListSidebar.tsx'), 'utf-8');
     const editModalContent = fs.readFileSync(path.join(rootDir, 'src/components/EditListModal.tsx'), 'utf-8');
 
-    // ListSelector trigger check
-    expect(listSelectorContent).toContain('Pencil');
-    expect(listSelectorContent).toContain('setEditingList(activeList)');
-    expect(listSelectorContent).toContain('Edit active list');
+    // ItemList trigger check (Option A from issue #34)
+    expect(itemListContent).toContain('Pencil');
+    expect(itemListContent).toContain('setEditingList(activeList)');
+    expect(itemListContent).toContain('Edit active list');
 
     // ListSidebar trigger check
     expect(listSidebarContent).toContain('Pencil');

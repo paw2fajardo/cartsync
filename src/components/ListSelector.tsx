@@ -1,9 +1,6 @@
-import React, { useState } from 'react';
-import { ShoppingCart, Store, Box, Pill, Sparkles, Apple, Carrot, Coffee, Plus, Trash2, Pencil } from 'lucide-react';
+import React from 'react';
+import { ShoppingCart, Store, Box, Pill, Sparkles, Apple, Carrot, Coffee, Plus } from 'lucide-react';
 import { useGrocery } from '../context/GroceryContext';
-import { DeleteListModal } from './DeleteListModal';
-import { EditListModal } from './EditListModal';
-import { GroceryList } from '../types';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   'shopping-cart': ShoppingCart,
@@ -18,11 +15,6 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
 
 export const ListSelector: React.FC = () => {
   const { lists, activeListId, setActiveListId, items, openNewListModal } = useGrocery();
-  const [deletingList, setDeletingList] = useState<GroceryList | null>(null);
-  const [editingList, setEditingList] = useState<GroceryList | null>(null);
-
-  const activeList = lists.find((l) => l.id === activeListId) || lists[0];
-  const canDeleteActive = lists.length > 1;
 
   const listButtonRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -39,8 +31,7 @@ export const ListSelector: React.FC = () => {
   }, [activeListId]);
 
   return (
-    <>
-      <div className="flex items-center gap-2 w-full">
+    <div className="flex items-center gap-2 w-full">
         {/* Pinned "+ New List" Button: ALWAYS in-canvas and never scrolled off-screen */}
         <button
           type="button"
@@ -96,49 +87,6 @@ export const ListSelector: React.FC = () => {
             );
           })}
         </div>
-
-        {/* Right Actions Cluster: Edit & Delete Active List */}
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Edit Active List Button */}
-          {activeList && (
-            <button
-              type="button"
-              onClick={() => setEditingList(activeList)}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] p-2.5 rounded-2xl text-emerald-700/80 hover:text-emerald-800 dark:text-emerald-400/80 dark:hover:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-transparent hover:border-emerald-200 dark:hover:border-emerald-800/60 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
-              title={`Edit active list "${activeList.name}"`}
-              aria-label={`Edit list ${activeList.name}`}
-            >
-              <Pencil className="w-4 h-4 stroke-[2]" />
-            </button>
-          )}
-
-          {/* Delete Active List Button */}
-          {canDeleteActive && activeList && (
-            <button
-              type="button"
-              onClick={() => setDeletingList(activeList)}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] p-2.5 rounded-2xl text-rose-600/70 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/60 active:scale-95 transition-all cursor-pointer flex items-center justify-center touch-manipulation"
-              title={`Delete active list "${activeList.name}"`}
-              aria-label={`Delete list ${activeList.name}`}
-            >
-              <Trash2 className="w-4 h-4 stroke-[2]" />
-            </button>
-          )}
-        </div>
       </div>
-
-      {/* Modals */}
-      <EditListModal
-        list={editingList}
-        isOpen={Boolean(editingList)}
-        onClose={() => setEditingList(null)}
-      />
-
-      <DeleteListModal
-        list={deletingList}
-        isOpen={Boolean(deletingList)}
-        onClose={() => setDeletingList(null)}
-      />
-    </>
   );
 };
