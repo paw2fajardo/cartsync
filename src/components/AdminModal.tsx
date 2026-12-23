@@ -190,11 +190,12 @@ export const AdminModal: React.FC = () => {
   const handleExportBackup = () => {
     const backupData = {
       app: 'CartSync',
-      version: 3,
+      version: 2,
       exportedAt: new Date().toISOString(),
       householdName,
       lists,
       items,
+      devices: activeHouseholdDevices,
       autoListRules,
       deviceItemHistory,
     };

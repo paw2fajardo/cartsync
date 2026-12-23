@@ -1060,6 +1060,11 @@ export class CartSyncDatabase {
   }
 
   restoreBackup(backupData) {
+    const validation = validateBackupPayload(backupData);
+    if (!validation.valid) {
+      throw new Error(`Invalid backup payload: ${validation.error}`);
+    }
+
     this.db.exec('BEGIN TRANSACTION;');
     try {
       this.db.exec('DELETE FROM items;');
@@ -1124,6 +1129,65 @@ export class CartSyncDatabase {
       this.db.close();
     } catch (_) {}
   }
+}
+
+/**
+ * Validate a backup payload before destructively replacing database contents.
+ * @param {unknown} backupData
+ * @returns {{ valid: true } | { valid: false, error: string }}
+ */
+export function validateBackupPayload(backupData) {
+  if (!backupData || typeof backupData !== 'object' || Array.isArray(backupData)) {
+    return { valid: false, error: 'Backup payload must be a JSON object.' };
+  }
+
+  if (!Array.isArray(backupData.lists) || backupData.lists.length === 0) {
+    return { valid: false, error: 'Backup payload must contain a non-empty "lists" array.' };
+  }
+
+  for (let i = 0; i < backupData.lists.length; i++) {
+    const list = backupData.lists[i];
+    if (
+      !list ||
+      typeof list !== 'object' ||
+      Array.isArray(list) ||
+      typeof list.id !== 'string' ||
+      !list.id.trim() ||
+      typeof list.name !== 'string' ||
+      !list.name.trim()
+    ) {
+      return {
+        valid: false,
+        error: `Invalid list entry at lists[${i}]: must be an object with non-empty string "id" and "name".`,
+      };
+    }
+  }
+
+  if (!Array.isArray(backupData.items)) {
+    return { valid: false, error: 'Backup payload must contain an "items" array.' };
+  }
+
+  for (let i = 0; i < backupData.items.length; i++) {
+    const item = backupData.items[i];
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
+      typeof item.id !== 'string' ||
+      !item.id.trim() ||
+      typeof item.listId !== 'string' ||
+      !item.listId.trim() ||
+      typeof item.name !== 'string' ||
+      !item.name.trim()
+    ) {
+      return {
+        valid: false,
+        error: `Invalid item entry at items[${i}]: must be an object with non-empty string "id", "listId", and "name".`,
+      };
+    }
+  }
+
+  return { valid: true };
 }
 
 // Singleton database instance
