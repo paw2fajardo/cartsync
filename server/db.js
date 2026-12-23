@@ -655,11 +655,21 @@ export class CartSyncDatabase {
       }
       const completionBase = useIncomingCompletion ? incomingItem : existing;
 
-      // Status resolution
-      const resolvedStatus = incomingItem.status !== undefined ? incomingItem.status : (existing.status || 'active');
-      const resolvedIsUnavailableRevert = incomingItem.isUnavailableRevert !== undefined
-        ? (incomingItem.completed ? false : Boolean(incomingItem.isUnavailableRevert))
-        : (incomingItem.completed ? false : Boolean(existing.isUnavailableRevert));
+      // Status resolution (timestamp-based LWW)
+      const existingStatus = existing.status || 'active';
+      const incomingStatus = incomingItem.status !== undefined ? incomingItem.status : existingStatus;
+      const existingStatusTime = existingStatus === 'unavailable'
+        ? (existing.unavailableAt ?? existing.updatedAt ?? 0)
+        : (existing.updatedAt ?? 0);
+      const incomingStatusTime = incomingStatus === 'unavailable'
+        ? (incomingItem.unavailableAt ?? incomingItem.updatedAt ?? 0)
+        : (incomingItem.updatedAt ?? 0);
+      const useIncomingStatus = incomingItem.status !== undefined && incomingStatusTime >= existingStatusTime;
+      const statusBase = useIncomingStatus ? incomingItem : existing;
+      const resolvedStatus = statusBase.status || 'active';
+      const resolvedIsUnavailableRevert = completionBase.completed ? false : Boolean(statusBase.isUnavailableRevert);
+      const resolvedUnavailableBy = statusBase.unavailableBy ?? null;
+      const resolvedUnavailableAt = statusBase.unavailableAt ?? null;
 
       finalItem = {
         id: incomingItem.id,
@@ -679,8 +689,8 @@ export class CartSyncDatabase {
         updatedAt: Math.max(existing.updatedAt || 0, incomingItem.updatedAt || 0, resolvedContentTime),
         status: resolvedStatus,
         isUnavailableRevert: resolvedIsUnavailableRevert,
-        unavailableBy: incomingItem.unavailableBy !== undefined ? incomingItem.unavailableBy : (existing.unavailableBy || null),
-        unavailableAt: incomingItem.unavailableAt !== undefined ? incomingItem.unavailableAt : (existing.unavailableAt || null),
+        unavailableBy: resolvedUnavailableBy,
+        unavailableAt: resolvedUnavailableAt,
       };
     } else {
       finalItem = {
