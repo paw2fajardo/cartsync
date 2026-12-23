@@ -23,12 +23,16 @@ import {
   bulkSaveData,
   purgeAndReplaceLocalData,
   getOutbox,
+  getDeletedTombstones,
+  addDeletedTombstone,
+  removeDeletedTombstone,
+  pruneDeletedTombstones,
   LS_INITIALIZED_KEY,
 } from '../storage/idb';
 import { INITIAL_LISTS, INITIAL_ITEMS, INITIAL_AUTO_LIST_RULES } from '../storage/seedData';
 import { syncClient } from '../sync/syncClient';
 import { findMatchingAutoListRule } from '../utils/smartCategorizer';
-import { resolveItemConflict, resolveItemListConflict } from '../utils/conflictResolver';
+import { resolveItemConflict, reconcileAuthoritativeItems } from '../utils/conflictResolver';
 import { findDuplicateItem } from '../utils/itemMatching';
 import { pushContributor, popContributor } from '../utils/contributorStack';
 import { normalizeCleanName } from '../utils/nameNormalization';
@@ -177,7 +181,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isQuickAddOptionsOpen, setIsQuickAddOptionsOpenState] = useState(false);
   const [activeToast, setActiveToast] = useState<EventToastMessage | null>(null);
   const toastTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const locallyDeletedItemIdsRef = React.useRef<Set<string>>(new Set());
+  const locallyDeletedItemIdsRef = React.useRef<Set<string>>(new Set(getDeletedTombstones()));
 
   const openFinishShoppingModal = useCallback(() => setIsFinishShoppingModalOpen(true), []);
   const closeFinishShoppingModal = useCallback(() => setIsFinishShoppingModalOpen(false), []);
@@ -296,24 +300,62 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setLastSyncedAt(remoteState.lastSyncedAt || Date.now());
 
         setItems((prev) => {
-          // Identify any items created locally in the offline outbox
+          // Identify pending offline mutations in the outbox
           const outbox = getOutbox();
           const pendingNewItems = outbox
             .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
             .map((o) => o.payload as GroceryItem);
+          const pendingUpsertIds = new Set(pendingNewItems.map((i) => i.id));
+          const pendingDeleteIds = new Set(
+            outbox
+              .filter((o) => o.type === 'ITEM_DELETE' && o.payload && typeof o.payload.itemId === 'string')
+              .map((o) => o.payload.itemId as string)
+          );
 
-          const resolved = resolveItemListConflict(prev, remoteState.items || []);
-          // Exclude any items that were deleted on this client locally so they do not resurrect
-          let filtered = locallyDeletedItemIdsRef.current.size > 0
-            ? resolved.filter((i) => !locallyDeletedItemIdsRef.current.has(i.id))
-            : resolved;
+          // Combine in-memory, persisted, and outbox-queued deletions
+          const persistedTombstones = getDeletedTombstones();
+          const deletedIds = new Set<string>([
+            ...locallyDeletedItemIdsRef.current,
+            ...persistedTombstones,
+            ...pendingDeleteIds,
+          ]);
+          deletedIds.forEach((id) => locallyDeletedItemIdsRef.current.add(id));
 
-          // Merge any pending outbox items so offline adds are never lost
+          const serverItems = remoteState.items || [];
+          const serverItemIds = new Set(serverItems.map((i) => i.id));
+
+          // Reconcile authoritatively against server state + pending outbox upserts
+          let filtered = reconcileAuthoritativeItems(prev, serverItems, {
+            pendingUpsertIds,
+            deletedIds,
+          });
+
+          // Merge any pending outbox items not yet in state (and not deleted locally)
           if (pendingNewItems.length > 0) {
             const currentIds = new Set(filtered.map((i) => i.id));
-            const toAdd = pendingNewItems.filter((i) => !currentIds.has(i.id));
+            const toAdd = pendingNewItems.filter((i) => !currentIds.has(i.id) && !deletedIds.has(i.id));
             if (toAdd.length > 0) {
               filtered = [...toAdd, ...filtered];
+            }
+          }
+
+          // Prune tombstones confirmed absent from the server and not pending in outbox
+          const confirmedAbsentIds: string[] = [];
+          for (const id of locallyDeletedItemIdsRef.current) {
+            if (!serverItemIds.has(id) && !pendingDeleteIds.has(id)) {
+              confirmedAbsentIds.push(id);
+            }
+          }
+          if (confirmedAbsentIds.length > 0) {
+            confirmedAbsentIds.forEach((id) => locallyDeletedItemIdsRef.current.delete(id));
+            pruneDeletedTombstones(confirmedAbsentIds);
+          }
+
+          // Remove any items that were dropped by authoritative reconciliation from IndexedDB
+          const keptIds = new Set(filtered.map((i) => i.id));
+          for (const prevItem of prev) {
+            if (!keptIds.has(prevItem.id)) {
+              deleteItemFromStorage(prevItem.id).catch(() => {});
             }
           }
 
@@ -322,6 +364,10 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
       } else if (event.type === 'ITEM_UPSERT' && event.item) {
         const incomingItem = event.item;
+        // Do not let a stale broadcast resurrect a pending locally-deleted item
+        if (locallyDeletedItemIdsRef.current.has(incomingItem.id)) {
+          return;
+        }
         setItems((prev) => {
           const existing = prev.find((i) => i.id === incomingItem.id);
           const isBrandNewItem = !existing;
@@ -380,6 +426,8 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setLastSyncedAt(Date.now());
       } else if (event.type === 'ITEM_DELETE' && event.deletedItemId) {
         const id = event.deletedItemId;
+        locallyDeletedItemIdsRef.current.delete(id);
+        removeDeletedTombstone(id);
         setItems((prev) => {
           const deleted = prev.find((i) => i.id === id);
           if (deleted) {
@@ -453,7 +501,20 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const result = await syncClient.httpSync(lists, items, autoListRules);
     if (result) {
       setLists(result.lists);
-      const resolved = resolveItemListConflict(items, result.items || []);
+      const outbox = getOutbox();
+      const pendingUpsertIds = new Set(
+        outbox
+          .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
+          .map((o) => o.payload.id as string)
+      );
+      const deletedIds = new Set<string>([
+        ...locallyDeletedItemIdsRef.current,
+        ...getDeletedTombstones(),
+      ]);
+      const resolved = reconcileAuthoritativeItems(items, result.items || [], {
+        pendingUpsertIds,
+        deletedIds,
+      });
       setItems(resolved);
       if (result.autoListRules) setAutoListRules(result.autoListRules);
       setLastSyncedAt(result.lastSyncedAt || Date.now());
@@ -985,6 +1046,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const deleteItem = async (id: string) => {
     locallyDeletedItemIdsRef.current.add(id);
+    addDeletedTombstone(id);
     const itemToDelete = items.find((i) => i.id === id);
     if (itemToDelete) {
       // Set for undo toast and schedule auto-dismiss in 3s
@@ -1014,6 +1076,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const undoLastDelete = async () => {
     if (!lastDeletedItem) return;
     locallyDeletedItemIdsRef.current.delete(lastDeletedItem.id);
+    removeDeletedTombstone(lastDeletedItem.id);
     const restored = { ...lastDeletedItem, updatedAt: Date.now() };
     dismissUndoToast();
     dismissToast();
@@ -1030,6 +1093,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const toDelete = items.filter((i) => i.listId === listId && i.completed);
     for (const item of toDelete) {
       locallyDeletedItemIdsRef.current.add(item.id);
+      addDeletedTombstone(item.id);
     }
     setItems((prev) => prev.filter((i) => !(i.listId === listId && i.completed)));
 

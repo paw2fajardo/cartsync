@@ -586,4 +586,86 @@ export function clearOutbox(): void {
   } catch (_) {}
 }
 
+// ==========================================
+// Persistent Delete Tombstones
+// ==========================================
+export const LS_DELETED_TOMBSTONES_KEY = 'cartsync_deleted_tombstones_v1';
+const TOMBSTONE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function readTombstoneMap(): Record<string, number> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(LS_DELETED_TOMBSTONES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const now = Date.now();
+      const map: Record<string, number> = {};
+      for (const id of parsed) {
+        if (typeof id === 'string') map[id] = now;
+      }
+      return map;
+    }
+    if (parsed && typeof parsed === 'object') {
+      const now = Date.now();
+      const map: Record<string, number> = {};
+      for (const [id, ts] of Object.entries(parsed)) {
+        if (typeof ts === 'number' && now - ts < TOMBSTONE_TTL_MS) {
+          map[id] = ts;
+        }
+      }
+      return map;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTombstoneMap(map: Record<string, number>): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(LS_DELETED_TOMBSTONES_KEY);
+    } else {
+      localStorage.setItem(LS_DELETED_TOMBSTONES_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+}
+
+export function getDeletedTombstones(): string[] {
+  return Object.keys(readTombstoneMap());
+}
+
+export function addDeletedTombstone(itemId: string): void {
+  if (!itemId) return;
+  const map = readTombstoneMap();
+  map[itemId] = Date.now();
+  writeTombstoneMap(map);
+}
+
+export function removeDeletedTombstone(itemId: string): void {
+  if (!itemId) return;
+  const map = readTombstoneMap();
+  if (itemId in map) {
+    delete map[itemId];
+    writeTombstoneMap(map);
+  }
+}
+
+export function pruneDeletedTombstones(confirmedAbsentIds: string[]): void {
+  if (!confirmedAbsentIds || confirmedAbsentIds.length === 0) return;
+  const map = readTombstoneMap();
+  let changed = false;
+  for (const id of confirmedAbsentIds) {
+    if (id in map) {
+      delete map[id];
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeTombstoneMap(map);
+  }
+}
+
 
