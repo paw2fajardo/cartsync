@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Smartphone, Tablet, Laptop, Monitor, Home, WifiOff, RefreshCw, Lock, Menu } from 'lucide-react';
 import { useDevice } from '../context/DeviceContext';
 import { useGrocery } from '../context/GroceryContext';
 import { useAuth } from '../context/AuthContext';
 import { DeviceIcon } from '../types';
+import { getOutbox, LS_OUTBOX_KEY } from '../storage/idb';
 import { CartSyncLogo } from './CartSyncLogo';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -19,11 +20,33 @@ const DEVICE_ICONS: Record<DeviceIcon, React.FC<{ className?: string }>> = {
   home: Home,
 };
 
+function getPendingOutboxCount(): number {
+  try {
+    const outbox = typeof getOutbox === 'function' ? getOutbox() : [];
+    return Array.isArray(outbox) ? outbox.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { device, openRenameModal } = useDevice();
   const { syncStatus, openSyncModal } = useGrocery();
   const { hasPinSet, householdName, lock } = useAuth();
+  const [, setOutboxTick] = useState(0);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === LS_OUTBOX_KEY) {
+        setOutboxTick((tick) => tick + 1);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const pendingOutboxCount = getPendingOutboxCount();
   const IconComponent = DEVICE_ICONS[device.icon] || Smartphone;
 
   return (
@@ -51,15 +74,26 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
 
         {/* Right: Live Sync Badge, Theme Switcher, Quick Lock, and Main Burger Menu Button */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Minimalist Live Status Dot */}
+          {/* Minimalist Sync Status Badge */}
           <button
             type="button"
             onClick={openSyncModal}
             className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-medium bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70 transition-colors cursor-pointer touch-manipulation"
-            title="Sync Status (Click for details)"
+            title={
+              syncStatus === 'connected' && pendingOutboxCount > 0
+                ? `Sync Status: ${pendingOutboxCount} pending offline change${pendingOutboxCount === 1 ? '' : 's'} (Click for details)`
+                : 'Sync Status (Click for details)'
+            }
             aria-label="Sync Status"
           >
-            {syncStatus === 'connected' ? (
+            {syncStatus === 'connected' && pendingOutboxCount > 0 ? (
+              <>
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse motion-reduce:animate-none"></span>
+                <span className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold">
+                  Pending ({pendingOutboxCount})
+                </span>
+              </>
+            ) : syncStatus === 'connected' ? (
               <>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none"></span>
                 <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold">Live</span>
