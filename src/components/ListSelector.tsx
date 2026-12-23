@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShoppingCart, Store, Box, Pill, Sparkles, Apple, Carrot, Coffee, Plus } from 'lucide-react';
+import { ShoppingCart, Store, Box, Pill, Sparkles, Apple, Carrot, Coffee } from 'lucide-react';
 import { useGrocery } from '../context/GroceryContext';
 
 const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
@@ -14,7 +14,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
 };
 
 export const ListSelector: React.FC = () => {
-  const { lists, activeListId, setActiveListId, items, openNewListModal } = useGrocery();
+  const { lists, activeListId, setActiveListId, items } = useGrocery();
 
   const listButtonRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -32,18 +32,6 @@ export const ListSelector: React.FC = () => {
 
   return (
     <div className="flex items-center gap-2 w-full">
-        {/* Pinned "+ New List" Button: ALWAYS in-canvas and never scrolled off-screen */}
-        <button
-          type="button"
-          onClick={openNewListModal}
-          className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 whitespace-nowrap active:scale-95 transition-all shrink-0 cursor-pointer shadow-2xs touch-manipulation"
-          title="Create a new shopping list"
-          aria-label="Create new list"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>New</span>
-        </button>
-
         {/* Scrollable Horizontal List Pills */}
         <div className="flex-1 flex items-center gap-2 overflow-x-auto py-1 px-0.5 scrollbar-none scroll-smooth">
           {lists.map((list) => {

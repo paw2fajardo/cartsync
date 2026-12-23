@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingBasket, X, Layers, Smartphone, Zap, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Search, ShoppingBasket, X, Layers, Smartphone, Zap, MoreHorizontal, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useGrocery } from '../context/GroceryContext';
 import { useDevice } from '../context/DeviceContext';
 import { GroceryItemCard } from './GroceryItemCard';
@@ -20,6 +20,7 @@ export const ItemList: React.FC = () => {
     setActiveListId,
     items,
     openShopMode,
+    openNewListModal,
   } = useGrocery();
   const { device, activeHouseholdDevices } = useDevice();
   const [showSearch, setShowSearch] = useState(false);
@@ -148,6 +149,19 @@ export const ItemList: React.FC = () => {
                 </button>
                 {showListMenu && (
                   <div className="absolute left-0 top-full mt-1 w-44 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg py-1 z-30">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowListMenu(false);
+                        openNewListModal();
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center gap-2 cursor-pointer touch-manipulation"
+                      title="Create a new shopping list"
+                      aria-label="Create new list"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>New list</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
