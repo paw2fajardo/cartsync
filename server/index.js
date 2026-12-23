@@ -5,7 +5,7 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { cartSyncDb } from './db.js';
+import { cartSyncDb, validateBackupPayload } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +14,43 @@ const distPath = path.resolve(__dirname, '../dist');
 const PORT = process.env.PORT || 3001;
 
 const app = express();
-app.use(cors());
+
+function getAllowedCorsOrigins() {
+  const raw = process.env.CORS_ALLOWED_ORIGINS || '';
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow requests with no Origin header (same-origin, curl, mobile apps)
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      const allowedOrigins = getAllowedCorsOrigins();
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      if (process.env.NODE_ENV !== 'production') {
+        try {
+          const parsed = new URL(origin);
+          if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+            return callback(null, true);
+          }
+        } catch (_) {
+          // Malformed Origin header - fall through to reject
+        }
+      }
+
+      return callback(null, false);
+    },
+  })
+);
 app.use(express.json());
 
 // Shared Household Pre-Shared Key (Bearer Token)
@@ -106,6 +142,14 @@ app.get('/api/backup', (req, res) => {
 });
 
 app.post('/api/backup/restore', (req, res) => {
+  const validation = validateBackupPayload(req.body);
+  if (!validation.valid) {
+    return res.status(400).json({
+      error: 'Invalid backup payload',
+      message: validation.error,
+    });
+  }
+
   try {
     const result = cartSyncDb.restoreBackup(req.body);
     const restoredState = result.state || result;
@@ -487,4 +531,9 @@ wss.on('connection', (ws, req) => {
 server.listen(PORT, () => {
   console.log(`🛒 CartSync SQLite Grocery Server running on http://localhost:${PORT}`);
   console.log(`🔌 WebSocket Server ready on ws://localhost:${PORT}`);
+  if (process.env.NODE_ENV === 'production' && !getHouseholdSecret()) {
+    console.warn(
+      '⚠️  [SECURITY WARNING] Neither HOUSEHOLD_SECRET nor SYNC_AUTH_TOKEN is set in production mode. API and WebSocket endpoints are running unauthenticated.'
+    );
+  }
 });
