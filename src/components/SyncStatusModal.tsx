@@ -1,13 +1,94 @@
 import React, { useState } from 'react';
-import { X, Wifi, WifiOff, RefreshCw, Smartphone, Tablet, Laptop, Monitor, Home, ShieldCheck, CheckCircle2, CloudDownload, AlertCircle, GitCompare, ChevronDown, ChevronUp, Layers } from 'lucide-react';
+import { X, Wifi, WifiOff, RefreshCw, Smartphone, Tablet, Laptop, Monitor, Home, ShieldCheck, CheckCircle2, CloudDownload, AlertCircle, GitCompare, ChevronDown, ChevronUp, Layers, Clock } from 'lucide-react';
 import { useGrocery } from '../context/GroceryContext';
 import { useDevice } from '../context/DeviceContext';
 import { useAuth } from '../context/AuthContext';
-import { DeviceIcon } from '../types';
+import { DeviceIcon, DeviceProfile, SyncStatus } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { useModalBackNavigation } from '../hooks/useModalBackNavigation';
 import { usePullDownDismiss } from '../hooks/usePullDownDismiss';
 import { PullDownHandle } from './PullDownHandle';
+
+export const ACTIVE_DEVICE_THRESHOLD_MS = 2 * 60 * 1000;
+
+export interface DevicePresenceStatus {
+  isActive: boolean;
+  label: string;
+}
+
+export function getDevicePresenceStatus(
+  dev: Pick<DeviceProfile, 'id' | 'lastActive'> & { lastSeenAt?: number },
+  options: { currentDeviceId?: string; syncStatus: SyncStatus; now?: number }
+): DevicePresenceStatus {
+  const { currentDeviceId, syncStatus, now = Date.now() } = options;
+
+  if (currentDeviceId && dev.id === currentDeviceId && syncStatus === 'connected') {
+    return { isActive: true, label: 'Active' };
+  }
+
+  const rawLastSeen =
+    typeof dev.lastSeenAt === 'number' && Number.isFinite(dev.lastSeenAt) && dev.lastSeenAt > 0
+      ? dev.lastSeenAt
+      : typeof dev.lastActive === 'number' && Number.isFinite(dev.lastActive) && dev.lastActive > 0
+      ? dev.lastActive
+      : null;
+
+  if (rawLastSeen === null) {
+    return { isActive: false, label: 'Idle' };
+  }
+
+  const elapsedMs = now - rawLastSeen;
+  if (elapsedMs <= ACTIVE_DEVICE_THRESHOLD_MS) {
+    return { isActive: true, label: 'Active' };
+  }
+
+  const elapsedMinutes = Math.floor(elapsedMs / 60_000);
+  if (elapsedMinutes < 60) {
+    return { isActive: false, label: `Last seen ${elapsedMinutes}m ago` };
+  }
+
+  const elapsedHours = Math.floor(elapsedMinutes / 60);
+  if (elapsedHours < 24) {
+    return { isActive: false, label: `Last seen ${elapsedHours}h ago` };
+  }
+
+  const elapsedDays = Math.floor(elapsedHours / 24);
+  return { isActive: false, label: `Last seen ${elapsedDays}d ago` };
+}
+
+export function getNetworkStatusDisplay(syncStatus: SyncStatus): {
+  label: string;
+  textClass: string;
+  dotClass: string;
+} {
+  switch (syncStatus) {
+    case 'connected':
+      return {
+        label: 'WebSocket Active',
+        textClass: 'text-emerald-600 dark:text-emerald-400',
+        dotClass: 'bg-emerald-500 animate-pulse motion-reduce:animate-none',
+      };
+    case 'connecting':
+      return {
+        label: 'Reconnecting...',
+        textClass: 'text-amber-600 dark:text-amber-400',
+        dotClass: 'bg-amber-500 animate-pulse motion-reduce:animate-none',
+      };
+    case 'offline':
+      return {
+        label: 'Offline',
+        textClass: 'text-slate-500 dark:text-slate-400',
+        dotClass: 'bg-slate-400 dark:bg-slate-500',
+      };
+    case 'disconnected':
+    default:
+      return {
+        label: 'Disconnected',
+        textClass: 'text-slate-500 dark:text-slate-400',
+        dotClass: 'bg-slate-400 dark:bg-slate-500',
+      };
+  }
+}
 
 const DEVICE_ICONS: Record<DeviceIcon, React.FC<{ className?: string }>> = {
   smartphone: Smartphone,
@@ -19,8 +100,9 @@ const DEVICE_ICONS: Record<DeviceIcon, React.FC<{ className?: string }>> = {
 
 export const SyncStatusModal: React.FC = () => {
   const { isSyncModalOpen, closeSyncModal, syncStatus, lastSyncedAt, triggerManualSync, pullServerDatabase, checkDatabaseDiff } = useGrocery();
-  const { activeHouseholdDevices } = useDevice();
+  const { device: currentDevice, activeHouseholdDevices } = useDevice();
   const { householdKey, setHouseholdKey } = useAuth();
+  const networkStatus = getNetworkStatusDisplay(syncStatus);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isPulling, setIsPulling] = useState(false);
   const [isCheckingDiff, setIsCheckingDiff] = useState(false);
@@ -188,9 +270,9 @@ export const SyncStatusModal: React.FC = () => {
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               Network Status
             </span>
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none"></span>
-              {syncStatus === 'connected' ? 'WebSocket Active' : 'Polling & Fallback'}
+            <span className={`flex items-center gap-1.5 text-xs font-semibold ${networkStatus.textClass}`}>
+              <span className={`w-2 h-2 rounded-full ${networkStatus.dotClass}`}></span>
+              {networkStatus.label}
             </span>
           </div>
 
@@ -233,7 +315,7 @@ export const SyncStatusModal: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200 dark:border-slate-700/60">
             <span>Last Synced:</span>
             <span className="font-mono">
-              {lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString() : 'Just now'}
+              {lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString() : 'Never'}
             </span>
           </div>
 
@@ -411,6 +493,10 @@ export const SyncStatusModal: React.FC = () => {
           <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
             {activeHouseholdDevices.map((dev) => {
               const DevIcon = DEVICE_ICONS[dev.icon] || Smartphone;
+              const presence = getDevicePresenceStatus(dev, {
+                currentDeviceId: currentDevice?.id,
+                syncStatus,
+              });
               return (
                 <div
                   key={dev.id}
@@ -432,10 +518,17 @@ export const SyncStatusModal: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Active</span>
-                  </div>
+                  {presence.isActive ? (
+                    <div className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{presence.label}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{presence.label}</span>
+                    </div>
+                  )}
                 </div>
               );
             })}
