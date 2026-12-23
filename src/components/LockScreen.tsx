@@ -82,7 +82,12 @@ export const LockScreen: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 bg-slate-900/95 text-white backdrop-blur-2xl animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Household Lock Screen"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 bg-slate-900/95 text-white backdrop-blur-2xl animate-in fade-in duration-200"
+    >
       {/* Background ambient lighting */}
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
