@@ -496,32 +496,61 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [device]);
 
   const triggerManualSync = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+
     setSyncStatus('connecting');
     syncClient.connect();
-    const result = await syncClient.httpSync(lists, items, autoListRules);
-    if (result) {
-      setLists(result.lists);
+    try {
+      const serverState = await syncClient.fetchServerState();
       const outbox = getOutbox();
-      const pendingUpsertIds = new Set(
-        outbox
-          .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
-          .map((o) => o.payload.id as string)
-      );
+      const pendingNewItems = outbox
+        .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
+        .map((o) => o.payload as GroceryItem);
+      const pendingUpsertIds = new Set(pendingNewItems.map((i) => i.id));
       const deletedIds = new Set<string>([
         ...locallyDeletedItemIdsRef.current,
         ...getDeletedTombstones(),
       ]);
-      const resolved = reconcileAuthoritativeItems(items, result.items || [], {
-        pendingUpsertIds,
-        deletedIds,
-      });
-      setItems(resolved);
-      if (result.autoListRules) setAutoListRules(result.autoListRules);
-      setLastSyncedAt(result.lastSyncedAt || Date.now());
+
+      const serverLists = serverState.lists || [];
+      const serverItems = serverState.items || [];
+      const serverRules = serverState.autoListRules;
+      const serverHistory = serverState.deviceItemHistory;
+
+      let nextItems: GroceryItem[];
+      if (pendingNewItems.length > 0) {
+        nextItems = reconcileAuthoritativeItems(pendingNewItems, serverItems, {
+          pendingUpsertIds,
+          deletedIds,
+        });
+        await bulkSaveData(serverLists, nextItems, serverRules, serverHistory);
+        syncClient.flushOutbox();
+      } else {
+        nextItems = deletedIds.size > 0
+          ? serverItems.filter((i) => !deletedIds.has(i.id))
+          : serverItems;
+        await purgeAndReplaceLocalData(
+          serverLists,
+          nextItems,
+          serverRules || [],
+          serverHistory || []
+        );
+      }
+
+      setLists(serverLists);
+      setItems(nextItems);
+      if (serverRules) setAutoListRules(serverRules);
+      if (serverHistory) setDeviceItemHistory(serverHistory);
+      setLastSyncedAt(serverState.lastSyncedAt || Date.now());
       setSyncStatus('connected');
-      await bulkSaveData(result.lists, resolved, result.autoListRules);
+    } catch {
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+      setSyncStatus(isOnline ? 'disconnected' : 'offline');
     }
-  }, [lists, items, autoListRules]);
+  }, []);
 
   /**
    * Manual Pull of the Server Database:
