@@ -1,4 +1,4 @@
-import { GroceryItem, GroceryList, AutoListRule, HouseholdState } from '../types';
+import { GroceryItem, GroceryList, AutoListRule, HouseholdState, ContributorRecord } from '../types';
 import { OutboxEntry } from '../storage/idb';
 
 export interface FieldDifference {
@@ -28,6 +28,7 @@ export interface RuleDifference {
   id: string;
   keyword: string;
   status: 'local_only' | 'server_only' | 'modified' | 'identical';
+  differences?: FieldDifference[];
 }
 
 export interface DatabaseDiffResult {
@@ -59,7 +60,35 @@ export interface DatabaseDiffResult {
     identical: RuleDifference[];
     localOnly: RuleDifference[];
     serverOnly: RuleDifference[];
+    modified: RuleDifference[];
   };
+}
+
+/**
+ * Deterministically compare two LIFO contributor stacks
+ */
+function areContributorsEqual(
+  localContributors: ContributorRecord[],
+  serverContributors: ContributorRecord[]
+): boolean {
+  if (localContributors.length !== serverContributors.length) {
+    return false;
+  }
+
+  for (let i = 0; i < localContributors.length; i++) {
+    const localEntry = localContributors[i];
+    const serverEntry = serverContributors[i];
+    if (
+      localEntry.deviceId !== serverEntry.deviceId ||
+      localEntry.count !== serverEntry.count ||
+      (localEntry.deviceName || '') !== (serverEntry.deviceName || '') ||
+      (localEntry.color || '') !== (serverEntry.color || '')
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 /**
@@ -91,6 +120,35 @@ function compareGroceryItems(local: GroceryItem, server: GroceryItem): FieldDiff
   }
   if ((local.status || 'active') !== (server.status || 'active')) {
     diffs.push({ field: 'status', localValue: local.status || 'active', serverValue: server.status || 'active' });
+  }
+
+  const localContributors = local.contributors || [];
+  const serverContributors = server.contributors || [];
+  if (!areContributorsEqual(localContributors, serverContributors)) {
+    diffs.push({
+      field: 'contributors',
+      localValue: localContributors,
+      serverValue: serverContributors,
+    });
+  }
+
+  return diffs;
+}
+
+/**
+ * Compare two AutoListRules field by field
+ */
+function compareAutoListRules(local: AutoListRule, server: AutoListRule): FieldDifference[] {
+  const diffs: FieldDifference[] = [];
+
+  if (local.keyword !== server.keyword) {
+    diffs.push({ field: 'keyword', localValue: local.keyword, serverValue: server.keyword });
+  }
+  if (local.targetListId !== server.targetListId) {
+    diffs.push({ field: 'targetListId', localValue: local.targetListId, serverValue: server.targetListId });
+  }
+  if ((local.category || '') !== (server.category || '')) {
+    diffs.push({ field: 'category', localValue: local.category || '', serverValue: server.category || '' });
   }
 
   return diffs;
@@ -251,15 +309,24 @@ export function computeDatabaseDiff(
   const ruleIdentical: RuleDifference[] = [];
   const ruleLocalOnly: RuleDifference[] = [];
   const ruleServerOnly: RuleDifference[] = [];
+  const ruleModified: RuleDifference[] = [];
 
   for (const [id, localRule] of localRulesMap.entries()) {
     const serverRule = serverRulesMap.get(id);
     if (!serverRule) {
       ruleLocalOnly.push({ id, keyword: localRule.keyword, status: 'local_only' });
-    } else if (localRule.keyword === serverRule.keyword && localRule.targetListId === serverRule.targetListId) {
-      ruleIdentical.push({ id, keyword: localRule.keyword, status: 'identical' });
     } else {
-      ruleLocalOnly.push({ id, keyword: localRule.keyword, status: 'local_only' });
+      const fieldDiffs = compareAutoListRules(localRule, serverRule);
+      if (fieldDiffs.length === 0) {
+        ruleIdentical.push({ id, keyword: localRule.keyword, status: 'identical' });
+      } else {
+        ruleModified.push({
+          id,
+          keyword: localRule.keyword,
+          status: 'modified',
+          differences: fieldDiffs,
+        });
+      }
     }
   }
 
@@ -280,7 +347,8 @@ export function computeDatabaseDiff(
     listServerOnly.length === 0 &&
     listModified.length === 0 &&
     ruleLocalOnly.length === 0 &&
-    ruleServerOnly.length === 0;
+    ruleServerOnly.length === 0 &&
+    ruleModified.length === 0;
 
   return {
     timestamp: Date.now(),
@@ -311,6 +379,7 @@ export function computeDatabaseDiff(
       identical: ruleIdentical,
       localOnly: ruleLocalOnly,
       serverOnly: ruleServerOnly,
+      modified: ruleModified,
     },
   };
 }

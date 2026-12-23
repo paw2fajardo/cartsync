@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeDatabaseDiff } from '../src/utils/databaseDiff';
-import { GroceryItem, GroceryList, HouseholdState } from '../src/types';
+import { GroceryItem, GroceryList, AutoListRule, HouseholdState } from '../src/types';
 
 describe('Deterministic Database Diff Engine', () => {
   const sampleList: GroceryList = {
@@ -172,6 +172,191 @@ describe('Deterministic Database Diff Engine', () => {
     expect(diff.items.modified[0].differences).toEqual([
       { field: 'quantity', localValue: 5, serverValue: 2 },
       { field: 'completed', localValue: true, serverValue: false },
+    ]);
+  });
+
+  it('detects contributor stack discrepancies deterministically', () => {
+    const localWithContributors: GroceryItem = {
+      ...sampleItem1,
+      quantity: 3,
+      contributors: [
+        { deviceId: 'dev_2', deviceName: 'Dad Phone', color: '#3b82f6', count: 2 },
+      ],
+    };
+
+    const serverWithDifferentCount: GroceryItem = {
+      ...sampleItem1,
+      quantity: 3,
+      contributors: [
+        { deviceId: 'dev_2', deviceName: 'Dad Phone', color: '#3b82f6', count: 1 },
+      ],
+    };
+
+    const diffCount = computeDatabaseDiff(
+      { lists: [sampleList], items: [localWithContributors], autoListRules: [] },
+      {
+        version: 2,
+        lists: [sampleList],
+        items: [serverWithDifferentCount],
+        devices: [],
+        autoListRules: [],
+        lastSyncedAt: 2000,
+      },
+      []
+    );
+
+    expect(diffCount.isIdentical).toBe(false);
+    expect(diffCount.summary.modifiedItemsCount).toBe(1);
+    expect(diffCount.items.modified[0].differences).toEqual([
+      {
+        field: 'contributors',
+        localValue: localWithContributors.contributors,
+        serverValue: serverWithDifferentCount.contributors,
+      },
+    ]);
+
+    // Different LIFO ordering should also be detected as a diff
+    const localOrder: GroceryItem = {
+      ...sampleItem1,
+      quantity: 3,
+      contributors: [
+        { deviceId: 'dev_2', deviceName: 'Dad', color: '#3b82f6', count: 1 },
+        { deviceId: 'dev_3', deviceName: 'Mom', color: '#ec4899', count: 1 },
+      ],
+    };
+    const serverOrder: GroceryItem = {
+      ...sampleItem1,
+      quantity: 3,
+      contributors: [
+        { deviceId: 'dev_3', deviceName: 'Mom', color: '#ec4899', count: 1 },
+        { deviceId: 'dev_2', deviceName: 'Dad', color: '#3b82f6', count: 1 },
+      ],
+    };
+
+    const diffOrder = computeDatabaseDiff(
+      { lists: [sampleList], items: [localOrder], autoListRules: [] },
+      {
+        version: 2,
+        lists: [sampleList],
+        items: [serverOrder],
+        devices: [],
+        autoListRules: [],
+        lastSyncedAt: 2000,
+      },
+      []
+    );
+
+    expect(diffOrder.isIdentical).toBe(false);
+    expect(diffOrder.summary.modifiedItemsCount).toBe(1);
+    expect(diffOrder.items.modified[0].differences?.[0].field).toBe('contributors');
+
+    // Undefined vs empty contributors array should be treated as identical
+    const diffEmpty = computeDatabaseDiff(
+      { lists: [sampleList], items: [{ ...sampleItem1, contributors: undefined }], autoListRules: [] },
+      {
+        version: 2,
+        lists: [sampleList],
+        items: [{ ...sampleItem1, contributors: [] }],
+        devices: [],
+        autoListRules: [],
+        lastSyncedAt: 2000,
+      },
+      []
+    );
+
+    expect(diffEmpty.isIdentical).toBe(true);
+    expect(diffEmpty.summary.modifiedItemsCount).toBe(0);
+  });
+
+  it('detects auto-list rule category and field modifications as modified instead of local_only', () => {
+    const baseRule: AutoListRule = {
+      id: 'rule_1',
+      keyword: 'gardenia',
+      targetListId: 'list_1',
+      category: 'Bakery',
+      createdAt: 1000,
+    };
+
+    // Identical rules including category
+    const identicalDiff = computeDatabaseDiff(
+      { lists: [sampleList], items: [], autoListRules: [baseRule] },
+      {
+        version: 1,
+        lists: [sampleList],
+        items: [],
+        devices: [],
+        autoListRules: [{ ...baseRule }],
+        lastSyncedAt: 1000,
+      },
+      []
+    );
+    expect(identicalDiff.isIdentical).toBe(true);
+    expect(identicalDiff.rules.identical).toHaveLength(1);
+    expect(identicalDiff.rules.modified).toHaveLength(0);
+    expect(identicalDiff.rules.localOnly).toHaveLength(0);
+
+    // Category-only difference on shared rule ID
+    const serverRuleCategoryDiff: AutoListRule = {
+      ...baseRule,
+      category: 'Pantry',
+    };
+    const categoryDiff = computeDatabaseDiff(
+      { lists: [sampleList], items: [], autoListRules: [baseRule] },
+      {
+        version: 2,
+        lists: [sampleList],
+        items: [],
+        devices: [],
+        autoListRules: [serverRuleCategoryDiff],
+        lastSyncedAt: 2000,
+      },
+      []
+    );
+    expect(categoryDiff.isIdentical).toBe(false);
+    expect(categoryDiff.rules.localOnly).toHaveLength(0);
+    expect(categoryDiff.rules.serverOnly).toHaveLength(0);
+    expect(categoryDiff.rules.identical).toHaveLength(0);
+    expect(categoryDiff.rules.modified).toEqual([
+      {
+        id: 'rule_1',
+        keyword: 'gardenia',
+        status: 'modified',
+        differences: [
+          { field: 'category', localValue: 'Bakery', serverValue: 'Pantry' },
+        ],
+      },
+    ]);
+
+    // Keyword/targetListId difference should also be classified as modified (not local_only)
+    const serverRuleTargetDiff: AutoListRule = {
+      ...baseRule,
+      targetListId: 'list_2',
+      category: undefined,
+    };
+    const multiFieldDiff = computeDatabaseDiff(
+      { lists: [sampleList], items: [], autoListRules: [baseRule] },
+      {
+        version: 2,
+        lists: [sampleList],
+        items: [],
+        devices: [],
+        autoListRules: [serverRuleTargetDiff],
+        lastSyncedAt: 2000,
+      },
+      []
+    );
+    expect(multiFieldDiff.isIdentical).toBe(false);
+    expect(multiFieldDiff.rules.localOnly).toHaveLength(0);
+    expect(multiFieldDiff.rules.modified).toEqual([
+      {
+        id: 'rule_1',
+        keyword: 'gardenia',
+        status: 'modified',
+        differences: [
+          { field: 'targetListId', localValue: 'list_1', serverValue: 'list_2' },
+          { field: 'category', localValue: 'Bakery', serverValue: '' },
+        ],
+      },
     ]);
   });
 });
