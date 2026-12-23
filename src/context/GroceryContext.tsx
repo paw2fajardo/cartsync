@@ -182,6 +182,11 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeToast, setActiveToast] = useState<EventToastMessage | null>(null);
   const toastTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const locallyDeletedItemIdsRef = React.useRef<Set<string>>(new Set(getDeletedTombstones()));
+  const deviceRef = React.useRef(device);
+
+  useEffect(() => {
+    deviceRef.current = device;
+  }, [device]);
 
   const openFinishShoppingModal = useCallback(() => setIsFinishShoppingModalOpen(true), []);
   const closeFinishShoppingModal = useCallback(() => setIsFinishShoppingModalOpen(false), []);
@@ -274,100 +279,110 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Sync client subscription
   useEffect(() => {
+    const applyRemoteState = (remoteState: {
+      lists?: GroceryList[];
+      items?: GroceryItem[];
+      autoListRules?: AutoListRule[];
+      deviceItemHistory?: DeviceItemHistory[];
+      lastSyncedAt?: number;
+    }) => {
+      setLists(remoteState.lists || []);
+      if (remoteState.autoListRules) {
+        setAutoListRules(remoteState.autoListRules);
+      }
+      if (remoteState.deviceItemHistory) {
+        setDeviceItemHistory((prev) => {
+          const map = new Map<string, DeviceItemHistory>();
+          prev.forEach((h) => map.set(`${h.deviceName.toLowerCase()}:::${h.cleanName.toLowerCase()}`, h));
+          remoteState.deviceItemHistory?.forEach((h) =>
+            map.set(`${h.deviceName.toLowerCase()}:::${h.cleanName.toLowerCase()}`, h)
+          );
+          const merged = Array.from(map.values());
+          saveDeviceHistoryBatch(merged).catch(() => {});
+          return merged;
+        });
+      }
+      setLastSyncedAt(remoteState.lastSyncedAt || Date.now());
+
+      setItems((prev) => {
+        // Identify pending offline mutations in the outbox
+        const outbox = getOutbox();
+        const pendingNewItems = outbox
+          .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
+          .map((o) => o.payload as GroceryItem);
+        const pendingUpsertIds = new Set(pendingNewItems.map((i) => i.id));
+        const pendingDeleteIds = new Set(
+          outbox
+            .filter((o) => o.type === 'ITEM_DELETE' && o.payload && typeof o.payload.itemId === 'string')
+            .map((o) => o.payload.itemId as string)
+        );
+
+        // Combine in-memory, persisted, and outbox-queued deletions
+        const persistedTombstones = getDeletedTombstones();
+        const deletedIds = new Set<string>([
+          ...locallyDeletedItemIdsRef.current,
+          ...persistedTombstones,
+          ...pendingDeleteIds,
+        ]);
+        deletedIds.forEach((id) => locallyDeletedItemIdsRef.current.add(id));
+
+        const serverItems = remoteState.items || [];
+        const serverItemIds = new Set(serverItems.map((i) => i.id));
+
+        // Reconcile authoritatively against server state + pending outbox upserts
+        let filtered = reconcileAuthoritativeItems(prev, serverItems, {
+          pendingUpsertIds,
+          deletedIds,
+        });
+
+        // Merge any pending outbox items not yet in state (and not deleted locally)
+        if (pendingNewItems.length > 0) {
+          const currentIds = new Set(filtered.map((i) => i.id));
+          const toAdd = pendingNewItems.filter((i) => !currentIds.has(i.id) && !deletedIds.has(i.id));
+          if (toAdd.length > 0) {
+            filtered = [...toAdd, ...filtered];
+          }
+        }
+
+        // Prune tombstones confirmed absent from the server and not pending in outbox
+        const confirmedAbsentIds: string[] = [];
+        for (const id of locallyDeletedItemIdsRef.current) {
+          if (!serverItemIds.has(id) && !pendingDeleteIds.has(id)) {
+            confirmedAbsentIds.push(id);
+          }
+        }
+        if (confirmedAbsentIds.length > 0) {
+          confirmedAbsentIds.forEach((id) => locallyDeletedItemIdsRef.current.delete(id));
+          pruneDeletedTombstones(confirmedAbsentIds);
+        }
+
+        // Remove any items that were dropped by authoritative reconciliation from IndexedDB
+        const keptIds = new Set(filtered.map((i) => i.id));
+        for (const prevItem of prev) {
+          if (!keptIds.has(prevItem.id)) {
+            deleteItemFromStorage(prevItem.id).catch(() => {});
+          }
+        }
+
+        bulkSaveData(remoteState.lists || [], filtered, remoteState.autoListRules, remoteState.deviceItemHistory);
+        return filtered;
+      });
+    };
+
     const unsubStatus = syncClient.onStatusChange((status) => {
       setSyncStatus(status);
     });
 
     const unsubSync = syncClient.onSync((event) => {
       if (event.type === 'SYNC_STATE' && event.state) {
-        const remoteState = event.state;
-        setLists(remoteState.lists || []);
-        if (remoteState.autoListRules) {
-          setAutoListRules(remoteState.autoListRules);
-        }
-        if (remoteState.deviceItemHistory) {
-          setDeviceItemHistory((prev) => {
-            const map = new Map<string, DeviceItemHistory>();
-            prev.forEach((h) => map.set(`${h.deviceName.toLowerCase()}:::${h.cleanName.toLowerCase()}`, h));
-            remoteState.deviceItemHistory?.forEach((h) =>
-              map.set(`${h.deviceName.toLowerCase()}:::${h.cleanName.toLowerCase()}`, h)
-            );
-            const merged = Array.from(map.values());
-            saveDeviceHistoryBatch(merged).catch(() => {});
-            return merged;
-          });
-        }
-        setLastSyncedAt(remoteState.lastSyncedAt || Date.now());
-
-        setItems((prev) => {
-          // Identify pending offline mutations in the outbox
-          const outbox = getOutbox();
-          const pendingNewItems = outbox
-            .filter((o) => o.type === 'ITEM_UPSERT' && o.payload && o.payload.id)
-            .map((o) => o.payload as GroceryItem);
-          const pendingUpsertIds = new Set(pendingNewItems.map((i) => i.id));
-          const pendingDeleteIds = new Set(
-            outbox
-              .filter((o) => o.type === 'ITEM_DELETE' && o.payload && typeof o.payload.itemId === 'string')
-              .map((o) => o.payload.itemId as string)
-          );
-
-          // Combine in-memory, persisted, and outbox-queued deletions
-          const persistedTombstones = getDeletedTombstones();
-          const deletedIds = new Set<string>([
-            ...locallyDeletedItemIdsRef.current,
-            ...persistedTombstones,
-            ...pendingDeleteIds,
-          ]);
-          deletedIds.forEach((id) => locallyDeletedItemIdsRef.current.add(id));
-
-          const serverItems = remoteState.items || [];
-          const serverItemIds = new Set(serverItems.map((i) => i.id));
-
-          // Reconcile authoritatively against server state + pending outbox upserts
-          let filtered = reconcileAuthoritativeItems(prev, serverItems, {
-            pendingUpsertIds,
-            deletedIds,
-          });
-
-          // Merge any pending outbox items not yet in state (and not deleted locally)
-          if (pendingNewItems.length > 0) {
-            const currentIds = new Set(filtered.map((i) => i.id));
-            const toAdd = pendingNewItems.filter((i) => !currentIds.has(i.id) && !deletedIds.has(i.id));
-            if (toAdd.length > 0) {
-              filtered = [...toAdd, ...filtered];
-            }
-          }
-
-          // Prune tombstones confirmed absent from the server and not pending in outbox
-          const confirmedAbsentIds: string[] = [];
-          for (const id of locallyDeletedItemIdsRef.current) {
-            if (!serverItemIds.has(id) && !pendingDeleteIds.has(id)) {
-              confirmedAbsentIds.push(id);
-            }
-          }
-          if (confirmedAbsentIds.length > 0) {
-            confirmedAbsentIds.forEach((id) => locallyDeletedItemIdsRef.current.delete(id));
-            pruneDeletedTombstones(confirmedAbsentIds);
-          }
-
-          // Remove any items that were dropped by authoritative reconciliation from IndexedDB
-          const keptIds = new Set(filtered.map((i) => i.id));
-          for (const prevItem of prev) {
-            if (!keptIds.has(prevItem.id)) {
-              deleteItemFromStorage(prevItem.id).catch(() => {});
-            }
-          }
-
-          bulkSaveData(remoteState.lists || [], filtered, remoteState.autoListRules, remoteState.deviceItemHistory);
-          return filtered;
-        });
+        applyRemoteState(event.state);
       } else if (event.type === 'ITEM_UPSERT' && event.item) {
         const incomingItem = event.item;
         // Do not let a stale broadcast resurrect a pending locally-deleted item
         if (locallyDeletedItemIdsRef.current.has(incomingItem.id)) {
           return;
         }
+        const currentDevice = deviceRef.current;
         setItems((prev) => {
           const existing = prev.find((i) => i.id === incomingItem.id);
           const isBrandNewItem = !existing;
@@ -380,7 +395,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
           // Trigger toast ONLY for brand-new item creation from another device
           // Strictly suppress toasts for quantity updates / inline edits
-          if (isBrandNewItem && incomingItem.addedBy.deviceId !== device.id) {
+          if (isBrandNewItem && incomingItem.addedBy.deviceId !== currentDevice.id) {
             showToast({
               id: `toast_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
               type: 'created',
@@ -393,14 +408,14 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
           // If the item was added or contributed by any device sharing this deviceName, record to local deviceItemHistory
           const clean = normalizeCleanName(resolvedItem.name);
           const authorDevName = (resolvedItem.addedBy?.deviceName || '').trim().toLowerCase();
-          const curDevName = (device.name || '').trim().toLowerCase();
+          const curDevName = (currentDevice.name || '').trim().toLowerCase();
           const isContributor = (resolvedItem.contributors || []).some(
             (c) => (c.deviceName || '').trim().toLowerCase() === curDevName
           );
           if (clean && (authorDevName === curDevName || isContributor)) {
             const histItem: DeviceItemHistory = {
               id: `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-              deviceName: device.name,
+              deviceName: currentDevice.name,
               cleanName: clean,
               category: resolvedItem.category || 'Other',
               lastUnit: resolvedItem.unit,
@@ -479,13 +494,22 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
 
     const unsubReconnect = syncClient.onReconnect(() => {
-      // Upon reconnect, if device has items, trigger a quick background sync check
+      const currentDevice = deviceRef.current;
+      // Upon reconnect, send a device ping and pull fresh server state
       syncClient.send({
         type: 'DEVICE_PING',
-        deviceId: device.id,
+        deviceId: currentDevice.id,
         timestamp: Date.now(),
-        payload: device,
+        payload: currentDevice,
       });
+      syncClient
+        .fetchServerState()
+        .then((remoteState) => {
+          applyRemoteState(remoteState);
+        })
+        .catch(() => {
+          // Non-fatal: WebSocket SYNC_STATE or next manual sync will reconcile
+        });
     });
 
     return () => {
@@ -493,7 +517,7 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       unsubSync();
       unsubReconnect();
     };
-  }, [device]);
+  }, []);
 
   const triggerManualSync = useCallback(async () => {
     setSyncStatus('connecting');

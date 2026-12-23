@@ -36,6 +36,7 @@ class SyncClient {
   private syncListeners: Set<SyncListener> = new Set();
   private statusListeners: Set<StatusListener> = new Set();
   private reconnectTimer: any = null;
+  private livenessTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private currentDevice: DeviceProfile | null = null;
   private isExplicitlyOffline = false;
@@ -60,6 +61,7 @@ class SyncClient {
       }
       // Reconnect WebSocket with new token credentials
       if (this.ws) {
+        this.clearLivenessTimer();
         this.ws.close();
         this.ws = null;
       }
@@ -86,6 +88,7 @@ class SyncClient {
       });
       window.addEventListener('offline', () => {
         this.setStatus('offline');
+        this.clearLivenessTimer();
         if (this.ws) {
           this.ws.close();
           this.ws = null;
@@ -93,13 +96,72 @@ class SyncClient {
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          // If connection was dropped or stalled while tab was backgrounded/sleeping
-          if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+          this.handleVisibilityResume();
+        }
+      });
+    }
+  }
+
+  private clearLivenessTimer(): void {
+    if (this.livenessTimer !== null) {
+      clearTimeout(this.livenessTimer);
+      this.livenessTimer = null;
+    }
+  }
+
+  private handleVisibilityResume(): void {
+    // If connection was dropped or stalled while tab was backgrounded/sleeping
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+      this.clearLivenessTimer();
+      this.reconnectAttempts = 0;
+      this.connect();
+      return;
+    }
+
+    // If the socket still reports OPEN, verify it is not half-open/suspended
+    if (this.ws.readyState === WebSocket.OPEN) {
+      const socket = this.ws;
+      this.clearLivenessTimer();
+      try {
+        socket.send(
+          JSON.stringify({
+            type: 'DEVICE_PING',
+            deviceId: this.currentDevice ? this.currentDevice.id : 'unknown',
+            timestamp: Date.now(),
+            payload: this.currentDevice,
+          })
+        );
+      } catch {
+        this.ws = null;
+        try {
+          socket.close();
+        } catch {
+          // ignore close error on broken socket
+        }
+        this.setStatus('disconnected');
+        this.reconnectAttempts = 0;
+        this.connect();
+        return;
+      }
+
+      this.livenessTimer = setTimeout(() => {
+        this.livenessTimer = null;
+        if (this.ws === socket) {
+          this.ws = null;
+          try {
+            socket.close();
+          } catch {
+            // ignore close error on half-open socket
+          }
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            this.setStatus('offline');
+          } else {
+            this.setStatus('disconnected');
             this.reconnectAttempts = 0;
             this.connect();
           }
         }
-      });
+      }, 4000);
     }
   }
 
@@ -207,6 +269,7 @@ class SyncClient {
       };
 
       socket.onmessage = (event) => {
+        this.clearLivenessTimer();
         try {
           const msg: SyncMessage = JSON.parse(event.data);
           this.handleServerMessage(msg);
@@ -216,6 +279,7 @@ class SyncClient {
       };
 
       socket.onclose = () => {
+        this.clearLivenessTimer();
         this.ws = null;
         if (!navigator.onLine) {
           this.setStatus('offline');
