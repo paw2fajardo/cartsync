@@ -221,13 +221,14 @@ class SyncClient {
         ? `ws://${host}:3001`
         : `${protocol}//${window.location.host}/ws`;
 
-      if (this.authToken) {
+      // Pass subprotocol-safe tokens via Sec-WebSocket-Protocol to avoid leaking them in URLs/logs.
+      // Fall back to query parameter only if the token contains characters illegal in subprotocols.
+      const isSubprotocolSafe = /^[a-zA-Z0-9_\-\.]+$/.test(this.authToken);
+      if (this.authToken && !isSubprotocolSafe) {
         const sep = wsUrl.includes('?') ? '&' : '?';
         wsUrl = `${wsUrl}${sep}token=${encodeURIComponent(this.authToken)}`;
       }
 
-      // If token is alphanumeric/hyphen/underscore, it is also safe to pass via subprotocol
-      const isSubprotocolSafe = /^[a-zA-Z0-9_\-\.]+$/.test(this.authToken);
       const socket = this.authToken && isSubprotocolSafe
         ? new WebSocket(wsUrl, ['cartsync-auth', this.authToken])
         : new WebSocket(wsUrl);
@@ -280,6 +281,7 @@ class SyncClient {
       };
 
       socket.onclose = () => {
+        if (this.ws !== socket) return;
         this.clearLivenessTimer();
         this.ws = null;
         this.inFlightOutboxIds.clear();

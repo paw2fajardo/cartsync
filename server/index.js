@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'http';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import path from 'path';
@@ -14,6 +15,12 @@ const distPath = path.resolve(__dirname, '../dist');
 const PORT = process.env.PORT || 3001;
 
 const app = express();
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'no-referrer');
+  next();
+});
 
 function getAllowedCorsOrigins() {
   const raw = process.env.CORS_ALLOWED_ORIGINS || '';
@@ -53,6 +60,19 @@ app.use(
 );
 app.use(express.json());
 
+// Timing-safe comparison for secrets / bearer tokens
+export function tokensEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) {
+    return false;
+  }
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 // Shared Household Pre-Shared Key (Bearer Token)
 export function getHouseholdSecret() {
   return process.env.HOUSEHOLD_SECRET || process.env.SYNC_AUTH_TOKEN || '';
@@ -75,7 +95,7 @@ export function authMiddleware(req, res, next) {
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = match ? match[1].trim() : null;
 
-  if (!token || token !== secret) {
+  if (!tokensEqual(token, secret)) {
     return res.status(401).json({
       error: 'Unauthorized',
       message: 'Invalid or missing household authentication token',
@@ -214,7 +234,7 @@ if (fs.existsSync(distPath)) {
 export function extractWsToken(req) {
   if (!req) return null;
 
-  // 1. Query parameters: ?token=xyz or ?auth=xyz
+  // 1. Query parameters: ?token=xyz or ?auth=xyz (deprecated for clients; prefer Sec-WebSocket-Protocol or Authorization header to avoid leaking secrets in URLs/logs)
   try {
     const parsedUrl = new URL(req.url, 'http://localhost');
     const queryToken =
@@ -261,6 +281,7 @@ export function extractWsToken(req) {
 const server = http.createServer(app);
 const wss = new WebSocketServer({
   noServer: true,
+  maxPayload: 1024 * 1024, // 1 MiB cap
   handleProtocols: (protocols) => {
     const secret = getHouseholdSecret();
     if (protocols.has('cartsync-auth')) return 'cartsync-auth';
@@ -273,11 +294,9 @@ server.on('upgrade', (req, socket, head) => {
   const secret = getHouseholdSecret();
   if (secret) {
     const token = extractWsToken(req);
-    if (!token || token !== secret) {
-      // Reject unauthorized connection attempts with code 4401 or immediate socket closure
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        ws.close(4401, 'Unauthorized');
-      });
+    if (!tokensEqual(token, secret)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      socket.destroy();
       return;
     }
   }
@@ -555,6 +574,10 @@ wss.on('connection', (ws, req) => {
     const devId = clientDeviceMap.get(ws);
     clientDeviceMap.delete(ws);
     console.log(`[WS] Client disconnected (${devId || 'unknown'})`);
+  });
+
+  ws.on('error', (err) => {
+    console.warn(`[WS] Client error: ${err.message}`);
   });
 });
 
