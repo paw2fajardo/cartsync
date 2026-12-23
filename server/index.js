@@ -451,16 +451,18 @@ wss.on('connection', (ws, req) => {
               listId: payload.listId || null,
             });
 
-            // Broadcast state update to all clients including sender
-            const syncMsg = {
-              type: 'SYNC_STATE',
-              deviceId: deviceId || 'server',
-              timestamp: Date.now(),
-              payload: updatedState,
-            };
-            broadcast(syncMsg);
-            if (ws && ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify(syncMsg));
+            if (updatedState && updatedState.state) {
+              // Broadcast state update to all clients including sender
+              const syncMsg = {
+                type: 'SYNC_STATE',
+                deviceId: deviceId || 'server',
+                timestamp: Date.now(),
+                payload: updatedState.state,
+              };
+              broadcast(syncMsg, ws);
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify(syncMsg));
+              }
             }
           }
           break;
