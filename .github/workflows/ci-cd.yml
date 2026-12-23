@@ -1,0 +1,188 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish Docker image to Docker Hub (only allowed on master or v* tags)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '22'
+  IMAGE_NAME: paw2fajardo/cartsync
+
+jobs:
+  ci:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    outputs:
+      app_version: ${{ steps.meta.outputs.app_version }}
+      git_commit: ${{ steps.meta.outputs.git_commit }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run automated test suite
+        run: npm test
+
+      - name: Resolve build metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            APP_VERSION="$(node -p "require('./package.json').version")"
+          fi
+          GIT_COMMIT="$(git rev-parse --short HEAD)"
+          echo "app_version=${APP_VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "git_commit=${GIT_COMMIT}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved APP_VERSION=${APP_VERSION}, GIT_COMMIT=${GIT_COMMIT}"
+
+  docker-verify:
+    name: Docker Build & Health Smoke Test
+    needs: ci
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local linux/amd64 image for smoke testing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:ci-verify
+          build-args: |
+            APP_VERSION=${{ needs.ci.outputs.app_version }}
+            GIT_COMMIT=${{ needs.ci.outputs.git_commit }}
+
+      - name: Boot container and verify /api/health and PWA HTML
+        env:
+          EXPECTED_VERSION: ${{ needs.ci.outputs.app_version }}
+          EXPECTED_COMMIT: ${{ needs.ci.outputs.git_commit }}
+        run: |
+          docker run -d \
+            --name cartsync-smoke \
+            -p 3001:3001 \
+            "${IMAGE_NAME}:ci-verify"
+
+          HEALTH_JSON=""
+          for i in $(seq 1 20); do
+            if HEALTH_JSON=$(curl -sf http://localhost:3001/api/health); then
+              echo "Health endpoint responded on attempt ${i}: ${HEALTH_JSON}"
+              break
+            fi
+            sleep 1
+          done
+
+          if [ -z "${HEALTH_JSON}" ]; then
+            echo "::error::Container failed to respond on /api/health within 20s"
+            exit 1
+          fi
+
+          echo "${HEALTH_JSON}" | jq -e \
+            --arg ver "${EXPECTED_VERSION}" \
+            --arg sha "${EXPECTED_COMMIT}" \
+            '.status == "ok" and .releaseVersion == $ver and .gitCommit == $sha'
+
+          ROOT_HTML=$(curl -sf http://localhost:3001/)
+          echo "${ROOT_HTML}" | grep -q 'id="root"'
+          echo "Verified /api/health metadata and built PWA root HTML."
+
+      - name: Print container logs on failure
+        if: failure()
+        run: docker logs cartsync-smoke || true
+
+      - name: Clean up smoke test container
+        if: always()
+        run: docker rm -f cartsync-smoke || true
+
+  docker-publish:
+    name: Build & Push Multi-Arch Image
+    needs:
+      - ci
+      - docker-verify
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == true &&
+       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docker-publish
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: docker_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
+            type=sha,prefix=sha-,format=short,enable=${{ github.ref == 'refs/heads/master' }}
+            type=semver,pattern=v{{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          labels: ${{ steps.docker_meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ needs.ci.outputs.app_version }}
+            GIT_COMMIT=${{ needs.ci.outputs.git_commit }}

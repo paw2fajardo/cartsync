@@ -73,7 +73,8 @@ if ($choice -eq "minor" -or $choice -eq "big") {
 if ($newVersion -ne $currentVersion) {
     Write-Host "==> Bumping version from v$currentVersion to v$newVersion..." -ForegroundColor Green
     $pkg.version = $newVersion
-    $pkg | ConvertTo-Json -Depth 10 | Set-Content "package.json" -Encoding UTF8
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText((Resolve-Path "package.json"), ($pkg | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
 
     try {
         git add package.json
