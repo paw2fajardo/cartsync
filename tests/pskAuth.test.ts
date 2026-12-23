@@ -154,33 +154,83 @@ describe.sequential('Pre-Shared Key (PSK) Authentication Suite', () => {
   });
 
   describe('WebSocket Handshake & Upgrade Interception', () => {
-    it('should reject unauthenticated WebSocket connection without token with code 4401', async () => {
+    it('should include standard security headers on HTTP responses', async () => {
+      const res = await fetch(`${SERVER_URL}/api/health`);
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('x-frame-options')).toBe('DENY');
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    });
+
+    it('should reject GET /api/state with different-length or empty Bearer token with 401', async () => {
+      const resShort = await fetch(`${SERVER_URL}/api/state`, {
+        headers: { Authorization: 'Bearer short' },
+      });
+      expect(resShort.status).toBe(401);
+
+      const resSameLen = await fetch(`${SERVER_URL}/api/state`, {
+        headers: { Authorization: `Bearer ${'x'.repeat(SECRET_KEY.length)}` },
+      });
+      expect(resSameLen.status).toBe(401);
+
+      const resEmpty = await fetch(`${SERVER_URL}/api/state`, {
+        headers: { Authorization: 'Bearer ' },
+      });
+      expect(resEmpty.status).toBe(401);
+    });
+
+    it('should reject unauthenticated WebSocket connection without token with HTTP 401', async () => {
       const ws = new WebSocket(WS_URL);
 
-      const closeResult = await new Promise<{ code: number; reason: string }>((resolve) => {
-        ws.on('close', (code, reason) => {
-          resolve({ code, reason: reason.toString() });
+      const statusCode = await new Promise<number>((resolve, reject) => {
+        ws.on('unexpected-response', (_req, res) => {
+          resolve(res.statusCode || 0);
+          ws.terminate();
+        });
+        ws.on('open', () => {
+          ws.close();
+          reject(new Error('Expected HTTP 401 rejection, but WS opened'));
         });
         ws.on('error', () => {
-          // May fire error prior to close
+          // May fire after unexpected-response
         });
       });
 
-      expect(closeResult.code).toBe(4401);
-      expect(closeResult.reason).toBe('Unauthorized');
+      expect(statusCode).toBe(401);
     });
 
-    it('should reject WebSocket connection with invalid token parameter with code 4401', async () => {
+    it('should reject WebSocket connection with invalid token parameter with HTTP 401', async () => {
       const ws = new WebSocket(`${WS_URL}?token=wrong-token-abc`);
 
-      const closeResult = await new Promise<{ code: number }>((resolve) => {
-        ws.on('close', (code) => {
-          resolve({ code });
+      const statusCode = await new Promise<number>((resolve, reject) => {
+        ws.on('unexpected-response', (_req, res) => {
+          resolve(res.statusCode || 0);
+          ws.terminate();
+        });
+        ws.on('open', () => {
+          ws.close();
+          reject(new Error('Expected HTTP 401 rejection, but WS opened'));
         });
         ws.on('error', () => {});
       });
 
-      expect(closeResult.code).toBe(4401);
+      expect(statusCode).toBe(401);
+    });
+
+    it('should enforce maxPayload (1 MiB) on WebSocketServer', async () => {
+      const ws = new WebSocket(WS_URL, ['cartsync-auth', SECRET_KEY]);
+
+      await new Promise<void>((resolve, reject) => {
+        ws.on('open', () => resolve());
+        ws.on('error', reject);
+      });
+
+      const closeCode = await new Promise<number>((resolve) => {
+        ws.on('close', (code) => resolve(code));
+        // Send a payload slightly larger than 1 MiB
+        ws.send('x'.repeat(1024 * 1024 + 1024));
+      });
+
+      expect(closeCode).toBe(1009);
     });
 
     it('should accept WebSocket connection with valid token query parameter', async () => {
@@ -253,6 +303,45 @@ describe.sequential('Pre-Shared Key (PSK) Authentication Suite', () => {
 
       expect(syncClient.getAuthToken()).toBe('');
       expect(localStorage.getItem('cartsync_auth_token')).toBeNull();
+    });
+
+    it('should not put subprotocol-safe auth tokens in the WebSocket URL query string', async () => {
+      const { syncClient } = await import('../src/sync/syncClient');
+      const originalWS = globalThis.WebSocket;
+      const captured: Array<{ url: string; protocols?: string | string[] }> = [];
+
+      class MockWebSocket {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSING = 2;
+        static CLOSED = 3;
+        readyState = 0;
+        onopen: any = null;
+        onmessage: any = null;
+        onclose: any = null;
+        onerror: any = null;
+        constructor(url: string, protocols?: string | string[]) {
+          captured.push({ url, protocols });
+        }
+        close() {}
+        send() {}
+      }
+
+      const originalOnLine = navigator.onLine;
+      Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+      (globalThis as any).WebSocket = MockWebSocket;
+
+      try {
+        syncClient.setAuthToken('safe_token-123.abc');
+        const last = captured[captured.length - 1];
+        expect(last).toBeDefined();
+        expect(last.url).not.toContain('token=');
+        expect(last.protocols).toEqual(['cartsync-auth', 'safe_token-123.abc']);
+      } finally {
+        (globalThis as any).WebSocket = originalWS;
+        Object.defineProperty(navigator, 'onLine', { value: originalOnLine, configurable: true });
+        syncClient.setAuthToken('');
+      }
     });
   });
 });
