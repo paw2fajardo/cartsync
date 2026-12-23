@@ -1,78 +1,86 @@
-# CartSync — Modern Local-First Grocery & Household Lists
+# CartSync — Local-First Grocery & Household Lists
 
-A sleek, mobile-first, local-first grocery and household shopping list Progressive Web Application (PWA) with real-time multi-device synchronization and automatic device attribution.
+A sleek, mobile-first, local-first grocery and household shopping list **Progressive Web Application (PWA)** with real-time multi-device synchronization, automatic device attribution, and embedded SQLite persistence.
 
-Built with **Vite, React 18, TypeScript, Tailwind CSS, Lucide Icons, IndexedDB, Node.js, SQLite (`cartsync.db`), and WebSockets**.
+Built with **Vite, React 18, TypeScript, Tailwind CSS, Lucide Icons, IndexedDB, Node.js 22 (`node:sqlite`), Express, and WebSockets**.
+
+---
+
+## Screenshots
+
+| Desktop (Light) | Desktop (Dark) |
+| :---: | :---: |
+| ![CartSync Desktop Light Mode](docs/screenshots/desktop-light.png) | ![CartSync Desktop Dark Mode](docs/screenshots/desktop-dark.png) |
+
+<p align="center">
+  <img src="docs/screenshots/mobile-list.png" alt="CartSync Mobile View" width="320" />
+</p>
 
 ---
 
 ## Key Highlights
 
-- **Modern & Mobile-First Clean UI**:
-  - Uncluttered, calm aesthetic inspired by Apple Reminders and Things 3.
-  - Sticky bottom thumb-friendly quick-add bar: easily add items with one hand while walking supermarket aisles.
-  - Horizontal list switcher pills with live item count badges and in-place list renaming/editing.
-  - Smooth horizontal swipe gestures (`useSwipeListNavigation`) to switch between lists effortlessly on mobile devices.
-  - Distraction-free: active items remain the star; completed items tuck into a clean collapsible accordion with undo toast feedback.
-  - Hardware / browser back button navigation interception (`useModalBackNavigation`) for fluid modal dismissals on Android and mobile browsers.
+### Modern & Mobile-First UI
+- Uncluttered, calm aesthetic inspired by Apple Reminders and Things 3 with full **Light** and **Dark** themes.
+- Sticky bottom thumb-friendly quick-add bar for effortless one-handed entry while walking supermarket aisles.
+- Horizontal list switcher pills with live active item count badges; `+ New`, edit, and delete actions tucked cleanly into the header and list `...` menus to prevent clutter on small screens.
+- Smooth horizontal swipe gestures (`useSwipeListNavigation`) to switch between lists on touch devices.
+- Distraction-free completed items accordion with bulk **Uncheck all** / **Clear** actions and undo toast feedback.
+- Hardware / browser back button interception (`useModalBackNavigation`) for fluid modal dismissal on Android and mobile browsers.
+- Universal pull-down-to-dismiss bottom sheets (`usePullDownDismiss` + `PullDownHandle`) with rubber-band elasticity and velocity flick detection.
 
-- **Local-First Dual-Database Architecture**:
-  - **Client Storage**: Browser IndexedDB (`cartsync_db`) with localStorage fallback. Operates 100% offline with instant zero-latency updates, even in basement grocery aisles with zero cell reception.
-  - **Server Storage**: Embedded **SQLite database (`cartsync.db`)** via Node 22 native `node:sqlite`. Zero external database services to maintain, ACID-compliant, durable, and self-contained in a single file.
-  - **Real-Time WebSockets**: Instant bi-directional push when connected. Check off an item on your phone, and it instantly strikes through on family members' screens.
-  - **Sync Status & Household Connectivity**: Real-time connection indicator with `SyncStatusModal` showing peer count, WebSocket health, and reconnect utilities.
+### Local-First Dual-Database & Real-Time Sync
+- **Client Storage**: Browser IndexedDB (`cartsync_db`) with `localStorage` fallback. Works 100% offline with instant, zero-latency updates even in basement aisles with no cell signal.
+- **Server Storage**: Embedded **SQLite (`server/cartsync.db`)** via Node 22 native `node:sqlite`. Zero external database services required — ACID-compliant, durable, and self-contained.
+- **Real-Time WebSockets**: Bi-directional push synchronization with automatic reconnect, half-open socket detection on `visibilitychange`, and authoritative tombstone-based conflict resolution.
+- **Outbox & Sync Status**: Live connection badge (`Live`, `Syncing`, `Offline`) opening `SyncStatusModal` with peer count, sync health, and manual authoritative sync.
 
-- **Household Security & Admin Control Center**:
-  - Optional household PIN protection and master admin passcode to restrict sensitive configuration.
-  - WebAuthn Biometric authentication (TouchID, FaceID, Windows Hello) support for instant, passwordless administrative unlocks.
-  - Admin Control Center (`AdminModal`) with database backup/export, household reset utilities, and security configuration.
+### Security, Household Access & Admin Control Center
+- **Household PSK Authentication**: Optional `HOUSEHOLD_SECRET` token protection across REST `/api/*` endpoints and WebSocket handshakes (`cartsync-auth` subprotocol or `?token=`) using timing-safe comparison.
+- **Household PIN & Master Admin Passcode**: Optional lock screen and restricted admin settings.
+- **WebAuthn Biometrics**: TouchID, FaceID, and Windows Hello support for passwordless administrative unlocks.
+- **Admin Control Center (`AdminModal`)**: Database backup/export (with validation), household reset utilities, and security configuration.
 
-- **Automatic Device Attribution & Customization**:
-  - Automatically identifies device type (Phone, Tablet, Desktop, Laptop, Home Hub) and generates friendly names (e.g., *Kitchen iPad*, *Dad Phone*).
-  - One-tap rename modal to customize your device name, avatar color, and icon.
-  - Muted, elegant attribution tags show who added or completed items without cluttering the screen.
+### Smart Input, Duplicate Detection & Auto-Routing
+- **Natural Language Parsing**: Extracts quantities, units, and categories automatically (e.g., *"3 Honeycrisp apples"*, *"Oat milk 2L"*, *"Eggs dozen"*).
+- **Category Manager (`CategoryManagerModal`)**: Customize aisle ordering and display.
+- **Auto-List Routing (`AutoListRulesModal`)**: Automatically route matching items to dedicated lists (e.g., medications to *Pharmacy*, bulk goods to *Costco*).
+- **Intelligent Duplicate Detection**: Matches incoming items against active items using case/whitespace normalization and plural folding while preserving explicit qualifiers/modifiers (e.g., `Soap - Daddy` vs `Soap - Mommy`, `Milk (Almond)` vs `Milk (Oat)`).
 
-- **Smart Natural Language Input & Auto-Routing**:
-  - Understands quantities, units, and categories automatically (e.g., *"3 Honeycrisp apples"*, *"Oat milk 2L"*, *"Eggs dozen"*).
-  - Automatically files items into aisles (*Produce*, *Dairy & Eggs*, *Bakery*, *Meat & Seafood*, *Pantry*, *Beverages*, etc.).
-  - Category Reorganization & Manager (`CategoryManagerModal`) to customize aisle ordering and display.
-  - Intelligent Auto-List Routing (`AutoListRulesModal`) to route specific items to dedicated lists automatically (e.g., medications to *Pharmacy*, bulk goods to *Costco*).
-  - Optional expander to add custom notes or override aisles.
+### Device Attribution & Multi-Device Contributors
+- Automatically detects device type (Phone, Tablet, Desktop, Laptop, Home Hub) and assigns friendly names (e.g., *Kitchen iPad*, *Dad Phone*).
+- Customizable device name, avatar color, and icon.
+- **Contributor Badges & LIFO Decrement Stack**: Tracks the primary creator and subsequent incrementing devices (`+1` themed pill). Decrementing reverses the most recent contributor in LIFO order.
+- **Glassmorphic Event Toasts**: Frosted banners for item creation and deletion (with Undo); quantity adjustments stay silent.
 
-- **Intelligent Duplicate Detection & Suffix Distinction**:
-  - Automatically matches incoming items against active, uncompleted items on the target list.
-  - Normalizes casing, whitespace, and minor plural variants (e.g., `apple` vs `apples`, `berries` vs `berry`, `tomatoes` vs `tomato`).
-  - Strict Modifier Distinction: Explicit qualifiers, suffixes, or owner tags (e.g., `Soap - Daddy` vs `Soap - Mommy`, `Milk (Almond)` vs `Milk (Oat)`) are treated as distinct items and are never merged.
-  - Generic matches automatically increment the existing item's quantity rather than creating duplicate rows.
+### Dedicated Shop Mode & PWA
+- **Shop Mode (`ShopModeView`)**: Full-screen, high-contrast OLED true-black aisle view with progress meter, haptic feedback (`triggerHaptic`), and Screen Wake Lock (`useShopModeWakeLock`) with 4-minute inactivity auto-release.
+- **Installable PWA**: `manifest.json`, offline service worker caching, and a non-intrusive `AppUpdateBanner` prompting users when a new version is available.
 
-- **Multi-Device Contributor Badges & LIFO Decrement Stack**:
-  - Extended item schema tracks the primary author (`createdBy` / `addedBy`) and subsequent incrementing devices (`contributors: Array<{ deviceId, count }>`).
-  - Badge Presentation: Primary creator dot and badge with an adjacent increment pill (e.g., `+1`) themed with the contributing device's color. Tapping the badge opens a glassmorphic popover showing the exact contributor breakdown.
-  - Decrement ("-") Reversal: Tapping `-` on an item with quantity > 1 decrements total quantity and pops the most recent incrementing contributor from the stack (LIFO). When their count hits 0, their badge pill is cleanly removed. Dropping to 0 triggers standard deletion.
+---
 
-- **Glassmorphic Event Toasts (Creation & Deletion Only)**:
-  - Frosted glassmorphic notification banner (`backdrop-blur-md`, slate border/background) anchored above the QuickAdd bar.
-  - Emits when a brand-new item is created (locally or incoming from another device via WebSocket) or when an item is deleted (with an "Undo" action).
-  - Strict Suppression Rule: Quantity adjustments (`+`/`-` clicks, inline edits, and duplicate auto-increments) are completely silent. Auto-dismisses in 3 seconds without vertical stacking.
+## Project Structure
 
-- **Distraction-Free Dedicated Shop Mode**:
-  - Full-screen high-contrast OLED true-black interface (`ShopModeView`) optimized for aisle walking.
-  - Screen Wake Lock API integration (`useShopModeWakeLock`) with 4-minute inactivity auto-release to prevent battery drain.
-  - Category / aisle grouped active items with progress meter and collapsed "In Cart" accordion.
-  - Tactile haptic feedback (`triggerHaptic`) on item checkoff.
-
-- **Mobile Pull-to-Dismiss Gestures**:
-  - Universal pull-down-to-dismiss hook (`usePullDownDismiss`) and visual grab handle (`PullDownHandle`) across modals and bottom sheets.
-  - Rubber-band elasticity, velocity flick detection, and non-interfering nested scroll handling.
-
-- **Household Pre-Shared Key (PSK) / Token Authentication**:
-  - Optional `HOUSEHOLD_SECRET` token protection across REST `/api/*` endpoints and WebSocket handshakes (`cartsync-auth` protocol or `?token=`).
-  - Secure token configuration in `AdminModal` and auto-prompting in `LockScreen`.
-
-- **Progressive Web App (PWA) & Seamless Update Banner**:
-  - Installable web app with standalone mode, clean icons, and `manifest.json`.
-  - Service worker caching static assets for immediate offline loading.
-  - Non-intrusive update banner (`AppUpdateBanner`) and lifecycle hook (`useServiceWorkerUpdate`) prompting users when a new version is ready.
+```text
+cartsync/
+├── docs/screenshots/      # README UI screenshots (desktop light/dark, mobile)
+├── public/                # Static PWA assets, icons, manifest, service worker
+├── scripts/               # Version bumping utilities (bump-version.js, next-version.js)
+├── server/                # Express + WebSocket + native node:sqlite backend
+│   ├── db.js              # SQLite schema, migrations, and queries
+│   └── index.js           # REST API, WS server, static serving
+├── src/
+│   ├── components/        # UI components, modals, drawers, Shop Mode
+│   ├── context/           # React contexts (app state, sync, theme, auth)
+│   ├── hooks/             # Swipe, wake lock, pull-to-dismiss, back nav, SW updates
+│   ├── storage/           # IndexedDB / localStorage persistence & schema
+│   ├── sync/              # WebSocket client, outbox, conflict resolution
+│   ├── types/             # Shared TypeScript definitions
+│   └── utils/             # Smart categorizer, duplicate detection, device detector
+├── tests/                 # 49 Vitest test suites
+├── Dockerfile             # Multi-stage Alpine container (BUILDPLATFORM-safe)
+└── docker-compose.yml     # Single-command deployment with persistent SQLite volume
+```
 
 ---
 
@@ -83,45 +91,72 @@ Built with **Vite, React 18, TypeScript, Tailwind CSS, Lucide Icons, IndexedDB, 
 npm install
 ```
 
-### 2. Build for Production
-```bash
-npm run build
-```
-
-### 3. Run Automated Tests
-```bash
-npm test
-```
-
-### 4. Start the SQLite & WebSocket Sync Server
+### 2. Development Mode (Frontend + Backend)
+Run the SQLite & WebSocket sync server:
 ```bash
 npm run server
 ```
 Server runs on `http://localhost:3001` (WebSocket: `ws://localhost:3001`). SQLite persists to `server/cartsync.db`.
 
-### 5. Start the Vite Frontend (Dev Mode)
+In a second terminal, start the Vite dev server:
 ```bash
 npm run dev
+```
+Frontend runs on `http://localhost:5173`.
+
+### 3. Production Build
+```bash
+npm run build
+```
+Output is written to `dist/` and served directly by `npm start` / `npm run server`.
+
+### 4. Preview Production Build
+```bash
+npm run preview
 ```
 
 ---
 
-## 🐳 Docker & Containerization
+## Available Scripts
 
-CartSync is fully containerized using a lightweight multi-stage Alpine build that serves both the static PWA frontend and the Node 22 SQLite/WebSocket sync server on a single unified port (`3001`).
+| Command | Description |
+| :--- | :--- |
+| `npm run dev` | Start Vite development server (`localhost:5173`) |
+| `npm run server` / `npm start` | Start Node 22 Express + SQLite + WebSocket server (`localhost:3001`) |
+| `npm run build` | Type-check (`tsc`) and build production bundle to `dist/` |
+| `npm run preview` | Preview the production `dist/` bundle locally |
+| `npm test` | Run all Vitest test suites |
+| `npm run bump:patch` | Bump patch version via `scripts/bump-version.js` |
+| `npm run bump:minor` | Bump minor version via `scripts/bump-version.js` |
+| `npm run bump:major` | Bump major version via `scripts/bump-version.js` |
+
+---
+
+## Environment Variables
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `PORT` | `3001` | HTTP & WebSocket server port |
+| `HOUSEHOLD_SECRET` | *(unset)* | Optional Pre-Shared Key (PSK) required for `/api/*` and WebSocket connections |
+
+---
+
+## Docker & Containerization
+
+CartSync ships with a multi-stage Alpine `Dockerfile` that builds the frontend on `$BUILDPLATFORM` (avoiding QEMU arm64 crashes) and serves both the static PWA and the Node 22 SQLite/WebSocket server on port `3001`.
 
 ### Quickstart with Docker Compose (Recommended)
 ```bash
 docker compose up --build -d
 ```
-Access the application at `http://localhost:3001`. Data is automatically persisted to the `cartsync-sqlite-data` Docker volume.
+Access the app at `http://localhost:3001`. Data persists in the `cartsync-sqlite-data` volume.
 
 ### Standalone Docker Run
 ```bash
-# Build container image
+# Build image
 docker build -t cartsync:latest .
 
-# Run container with persistent volume
+# Run with persistent volume
 docker run -d \
   -p 3001:3001 \
   -v cartsync-data:/app/data \
@@ -131,22 +166,23 @@ docker run -d \
 
 ---
 
-## Test Coverage
-- **293 Automated Tests** across 29 test suites (100% passing) covering:
-  - Distraction-free Shop Mode OLED view, wake lock inactivity timer, and haptic feedback
-  - Universal pull-to-dismiss bottom sheet gestures, velocity flick, and nested scrolling
-  - Pre-Shared Key (PSK) token auth across REST API and WebSocket handshakes
-  - PWA service worker lifecycle update detection and notification banner
-  - Intelligent duplicate detection, plural normalization, and modifier distinction
-  - Multi-device contributor badge stacking and LIFO decrement reversal
-  - Glassmorphic event toasts and strict quantity adjustment suppression
-  - Docker multi-stage build, compose, and containerization configuration
-  - SQLite backend database and REST/WebSocket synchronization
-  - Local-first IndexedDB and localStorage dual-write persistence
-  - Smart natural language item categorization, unit extraction, and category reorganization
-  - Device detector and profile attribution flows
-  - List CRUD, in-place edit/rename metadata, cascade operations, and delete slider confirmation
-  - Admin Control Center, Master PIN, and WebAuthn Biometrics integration
-  - Modal hardware back button navigation interception (`useModalBackNavigation`)
-  - Swipe list gestures, undo toast workflows, and auto-list routing rules
-  - Production PWA build artifacts and service worker verification
+## Testing
+
+CartSync includes **49 automated Vitest test suites** covering:
+- Shop Mode OLED view, wake lock inactivity timer, and haptic feedback
+- Pull-to-dismiss bottom sheets, velocity flick, and nested scroll handling
+- PSK token authentication, timing-safe comparison, WS upgrade 401, and security headers
+- Admin PIN security, WebAuthn biometrics, and backup validation
+- Service worker network-first updates and update banner lifecycle
+- Intelligent duplicate detection, plural normalization, and modifier distinction
+- Multi-device contributor badge stacking and LIFO decrement reversal
+- Authoritative sync, outbox acknowledgements, tombstones, and half-open WS recovery
+- Smart natural language categorization, unit extraction, and auto-list routing
+- List CRUD, edit/rename metadata, cascade operations, and delete slider confirmation
+- Responsive UI/UX, contrast, and touch target checks
+- Docker multi-stage build and CI/CD workflow verification
+
+Run the full test suite with:
+```bash
+npm test
+```
