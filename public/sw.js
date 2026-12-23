@@ -1,4 +1,5 @@
-const CACHE_NAME = 'cartsync-v1';
+const CACHE_VERSION = 'v2';
+const CACHE_NAME = `cartsync-${CACHE_VERSION}`;
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -35,23 +36,69 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+function isNavigationRequest(request, url) {
+  if (request.mode === 'navigate') {
+    return true;
+  }
+  const isSameOrigin =
+    typeof self.location === 'undefined' || !self.location.origin
+      ? true
+      : url.origin === self.location.origin;
+  return isSameOrigin && (url.pathname === '/' || url.pathname === '/index.html');
+}
+
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests and skip WebSocket/API requests
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.pathname.startsWith('/api') || url.pathname.startsWith('/ws')) return;
 
+  // Network-first for navigation requests, '/', and '/index.html' so devices
+  // always receive the latest app shell when online, falling back to cache offline.
+  if (isNavigationRequest(event.request, url)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            const cacheUpdate = caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(event.request, responseToCache))
+              .catch(() => {});
+            if (typeof event.waitUntil === 'function') {
+              event.waitUntil(cacheUpdate);
+            }
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match(event.request).then((cachedResponse) => {
+            if (cachedResponse) {
+              return cachedResponse;
+            }
+            return caches.match('/index.html');
+          });
+        })
+    );
+    return;
+  }
+
+  // Stale-while-revalidate / cache-first for static assets (icons, manifest, hashed Vite bundles)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
         // Fetch in background to update cache (stale-while-revalidate)
-        fetch(event.request)
+        const revalidate = fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
+              const responseToCache = networkResponse.clone();
+              return caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
             }
           })
           .catch(() => {});
+        if (typeof event.waitUntil === 'function') {
+          event.waitUntil(revalidate);
+        }
         return cachedResponse;
       }
       return fetch(event.request).then((networkResponse) => {
@@ -59,13 +106,14 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         }
         const responseToCache = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
-        return networkResponse;
-      }).catch(() => {
-        // Fallback to index.html for navigation requests
-        if (event.request.mode === 'navigate') {
-          return caches.match('/index.html');
+        const cacheUpdate = caches
+          .open(CACHE_NAME)
+          .then((cache) => cache.put(event.request, responseToCache))
+          .catch(() => {});
+        if (typeof event.waitUntil === 'function') {
+          event.waitUntil(cacheUpdate);
         }
+        return networkResponse;
       });
     })
   );

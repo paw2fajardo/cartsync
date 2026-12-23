@@ -318,4 +318,249 @@ describe('PWA Active Service Worker Update & Lifecycle Prompt', () => {
       expect(preservedRule?.targetListId).toBe(customList.id);
     });
   });
+
+  describe('6. Service Worker Navigation Network-First & Cache Versioning', () => {
+    const ORIGIN = 'https://cartsync.test';
+
+    interface MockResponse {
+      body: string;
+      status: number;
+      type: string;
+      clone: () => MockResponse;
+    }
+
+    function createMockResponse(body: string, status = 200, type = 'basic'): MockResponse {
+      return {
+        body,
+        status,
+        type,
+        clone() {
+          return createMockResponse(this.body, this.status, this.type);
+        },
+      };
+    }
+
+    function normalizeCacheKey(requestOrUrl: string | { url: string }): string {
+      const rawUrl = typeof requestOrUrl === 'string' ? requestOrUrl : requestOrUrl.url;
+      return new URL(rawUrl, ORIGIN).href;
+    }
+
+    function loadServiceWorker(fetchMock: ReturnType<typeof vi.fn>) {
+      const cacheStores = new Map<string, Map<string, MockResponse>>();
+      const listeners = new Map<string, (event: any) => void>();
+
+      const getOrCreateStore = (name: string) => {
+        let store = cacheStores.get(name);
+        if (!store) {
+          store = new Map<string, MockResponse>();
+          cacheStores.set(name, store);
+        }
+        return store;
+      };
+
+      const cachesMock = {
+        open: vi.fn(async (name: string) => {
+          const store = getOrCreateStore(name);
+          return {
+            addAll: vi.fn(async (urls: string[]) => {
+              for (const u of urls) {
+                store.set(normalizeCacheKey(u), createMockResponse(`precached:${u}`));
+              }
+            }),
+            put: vi.fn(async (req: string | { url: string }, res: MockResponse) => {
+              store.set(normalizeCacheKey(req), res);
+            }),
+            match: vi.fn(async (req: string | { url: string }) => {
+              return store.get(normalizeCacheKey(req));
+            }),
+          };
+        }),
+        match: vi.fn(async (req: string | { url: string }) => {
+          const key = normalizeCacheKey(req);
+          for (const store of cacheStores.values()) {
+            if (store.has(key)) {
+              return store.get(key);
+            }
+          }
+          return undefined;
+        }),
+        keys: vi.fn(async () => Array.from(cacheStores.keys())),
+        delete: vi.fn(async (name: string) => cacheStores.delete(name)),
+      };
+
+      const selfMock = {
+        location: new URL(`${ORIGIN}/sw.js`),
+        skipWaiting: vi.fn(),
+        clients: {
+          claim: vi.fn(),
+        },
+        addEventListener: vi.fn((type: string, handler: (event: any) => void) => {
+          listeners.set(type, handler);
+        }),
+      };
+
+      const swContent = fs.readFileSync(swPath, 'utf-8');
+      const runSw = new Function('self', 'caches', 'fetch', 'URL', swContent);
+      runSw(selfMock, cachesMock, fetchMock, URL);
+
+      const dispatchFetch = async (request: { url: string; method?: string; mode?: string }) => {
+        const handler = listeners.get('fetch');
+        expect(handler).toBeDefined();
+
+        let responsePromise: Promise<MockResponse | undefined> | null = null;
+        const waitUntilPromises: Promise<unknown>[] = [];
+
+        const event = {
+          request: {
+            method: request.method ?? 'GET',
+            mode: request.mode ?? 'cors',
+            url: new URL(request.url, ORIGIN).href,
+          },
+          respondWith: vi.fn((promise: Promise<MockResponse | undefined>) => {
+            responsePromise = promise;
+          }),
+          waitUntil: vi.fn((promise: Promise<unknown>) => {
+            waitUntilPromises.push(promise);
+          }),
+        };
+
+        handler!(event);
+        const response = responsePromise ? await responsePromise : undefined;
+        await Promise.all(waitUntilPromises);
+
+        return { event, response };
+      };
+
+      return {
+        selfMock,
+        cachesMock,
+        cacheStores,
+        listeners,
+        dispatchFetch,
+        seedCache: (cacheName: string, urlPath: string, body: string) => {
+          getOrCreateStore(cacheName).set(normalizeCacheKey(urlPath), createMockResponse(body));
+        },
+        getCached: (cacheName: string, urlPath: string) => {
+          return cacheStores.get(cacheName)?.get(normalizeCacheKey(urlPath));
+        },
+      };
+    }
+
+    it('purges older cartsync-v1 cache on activate while keeping the bumped cache version', async () => {
+      const fetchMock = vi.fn();
+      const sw = loadServiceWorker(fetchMock);
+
+      // Seed legacy cache before install/activate
+      sw.seedCache('cartsync-v1', '/index.html', '<html>v1-old</html>');
+
+      const installWaits: Promise<unknown>[] = [];
+      sw.listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => installWaits.push(p) });
+      await Promise.all(installWaits);
+
+      const cacheKeysAfterInstall = await sw.cachesMock.keys();
+      expect(cacheKeysAfterInstall).toContain('cartsync-v1');
+      const activeCacheName = cacheKeysAfterInstall.find((k) => k !== 'cartsync-v1');
+      expect(activeCacheName).toBeDefined();
+      expect(activeCacheName).toMatch(/^cartsync-v\d+$/);
+
+      const activateWaits: Promise<unknown>[] = [];
+      sw.listeners.get('activate')!({ waitUntil: (p: Promise<unknown>) => activateWaits.push(p) });
+      await Promise.all(activateWaits);
+
+      const remainingKeys = await sw.cachesMock.keys();
+      expect(remainingKeys).not.toContain('cartsync-v1');
+      expect(remainingKeys).toContain(activeCacheName);
+      expect(sw.selfMock.clients.claim).toHaveBeenCalled();
+    });
+
+    it('serves navigation requests (mode: navigate) network-first and updates cache on 200 OK', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(createMockResponse('<html>fresh-bundle</html>', 200));
+      const sw = loadServiceWorker(fetchMock);
+      sw.seedCache('cartsync-v2', '/', '<html>stale-bundle</html>');
+
+      const { response } = await sw.dispatchFetch({ url: '/', mode: 'navigate' });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(response?.body).toBe('<html>fresh-bundle</html>');
+      expect(sw.getCached('cartsync-v2', '/')?.body).toBe('<html>fresh-bundle</html>');
+    });
+
+    it('serves direct "/" and "/index.html" requests network-first and updates cache on 200 OK', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(createMockResponse('<html>fresh-root</html>', 200))
+        .mockResolvedValueOnce(createMockResponse('<html>fresh-index</html>', 200));
+      const sw = loadServiceWorker(fetchMock);
+      sw.seedCache('cartsync-v2', '/', '<html>stale-root</html>');
+      sw.seedCache('cartsync-v2', '/index.html', '<html>stale-index</html>');
+
+      const rootResult = await sw.dispatchFetch({ url: '/', mode: 'same-origin' });
+      const indexResult = await sw.dispatchFetch({ url: '/index.html', mode: 'same-origin' });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(rootResult.response?.body).toBe('<html>fresh-root</html>');
+      expect(indexResult.response?.body).toBe('<html>fresh-index</html>');
+      expect(sw.getCached('cartsync-v2', '/')?.body).toBe('<html>fresh-root</html>');
+      expect(sw.getCached('cartsync-v2', '/index.html')?.body).toBe('<html>fresh-index</html>');
+    });
+
+    it('falls back to cached response when offline for "/", "/index.html", and SPA navigation routes', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      const sw = loadServiceWorker(fetchMock);
+      sw.seedCache('cartsync-v2', '/', '<html>cached-root</html>');
+      sw.seedCache('cartsync-v2', '/index.html', '<html>cached-index</html>');
+
+      const rootResult = await sw.dispatchFetch({ url: '/', mode: 'navigate' });
+      const indexResult = await sw.dispatchFetch({ url: '/index.html', mode: 'same-origin' });
+      const deepLinkResult = await sw.dispatchFetch({ url: '/lists/groceries', mode: 'navigate' });
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(rootResult.response?.body).toBe('<html>cached-root</html>');
+      expect(indexResult.response?.body).toBe('<html>cached-index</html>');
+      expect(deepLinkResult.response?.body).toBe('<html>cached-index</html>');
+    });
+
+    it('does not overwrite cached index.html when network returns a non-200 response', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(createMockResponse('Server Error', 500));
+      const sw = loadServiceWorker(fetchMock);
+      sw.seedCache('cartsync-v2', '/index.html', '<html>known-good</html>');
+
+      const { response } = await sw.dispatchFetch({ url: '/index.html', mode: 'navigate' });
+
+      expect(response?.status).toBe(500);
+      expect(sw.getCached('cartsync-v2', '/index.html')?.body).toBe('<html>known-good</html>');
+    });
+
+    it('keeps stale-while-revalidate for static assets like hashed bundles and manifest', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(createMockResponse('console.log("revalidated")', 200));
+      const sw = loadServiceWorker(fetchMock);
+      sw.seedCache('cartsync-v2', '/assets/index-abc123.js', 'console.log("cached-asset")');
+
+      const { response } = await sw.dispatchFetch({
+        url: '/assets/index-abc123.js',
+        mode: 'no-cors',
+      });
+
+      // Immediately served from cache while revalidating in background
+      expect(response?.body).toBe('console.log("cached-asset")');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sw.getCached('cartsync-v2', '/assets/index-abc123.js')?.body).toBe(
+        'console.log("revalidated")'
+      );
+    });
+
+    it('skips non-GET, /api, and /ws requests', async () => {
+      const fetchMock = vi.fn();
+      const sw = loadServiceWorker(fetchMock);
+
+      const postRes = await sw.dispatchFetch({ url: '/', method: 'POST', mode: 'cors' });
+      const apiRes = await sw.dispatchFetch({ url: '/api/v1/items', method: 'GET', mode: 'cors' });
+      const wsRes = await sw.dispatchFetch({ url: '/ws/sync', method: 'GET', mode: 'cors' });
+
+      expect(postRes.event.respondWith).not.toHaveBeenCalled();
+      expect(apiRes.event.respondWith).not.toHaveBeenCalled();
+      expect(wsRes.event.respondWith).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });
