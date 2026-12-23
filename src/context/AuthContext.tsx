@@ -60,6 +60,15 @@ function hashPinSync(pin: string): string {
   return `h_${Math.abs(hash)}`;
 }
 
+/**
+ * Client-side privacy lock provider for CartSync.
+ *
+ * Threat model note: `cartsync_household_pin`, `cartsync_auth_session`,
+ * `cartsync_is_admin_v1`, and `<LockScreen />` live in `localStorage` and
+ * provide a local convenience / privacy lock only—app data may still load and
+ * sync in the background. Server-side access control and authorization are
+ * enforced by the `HOUSEHOLD_SECRET` pre-shared key (Bearer token).
+ */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [storedPinHash, setStoredPinHash] = useState<string | null>(() => {
     return typeof window !== 'undefined' ? localStorage.getItem(PIN_STORAGE_KEY) : null;
