@@ -60,11 +60,21 @@ export function resolveItemConflict(existing: GroceryItem, incoming: GroceryItem
   }
   const completionBase = useIncomingCompletion ? incoming : existing;
 
-  // 3. Status & Unavailable Revert Resolution
-  const resolvedStatus = incoming.status !== undefined ? incoming.status : (existing.status || 'active');
-  const resolvedIsUnavailableRevert = incoming.isUnavailableRevert !== undefined
-    ? (completionBase.completed ? false : Boolean(incoming.isUnavailableRevert))
-    : (completionBase.completed ? false : Boolean(existing.isUnavailableRevert));
+  // 3. Status & Unavailable Revert Resolution (timestamp-based LWW)
+  const existingStatus = existing.status || 'active';
+  const incomingStatus = incoming.status !== undefined ? incoming.status : existingStatus;
+  const existingStatusTime = existingStatus === 'unavailable'
+    ? (existing.unavailableAt ?? existing.updatedAt ?? 0)
+    : (existing.updatedAt ?? 0);
+  const incomingStatusTime = incomingStatus === 'unavailable'
+    ? (incoming.unavailableAt ?? incoming.updatedAt ?? 0)
+    : (incoming.updatedAt ?? 0);
+  const useIncomingStatus = incoming.status !== undefined && incomingStatusTime >= existingStatusTime;
+  const statusBase = useIncomingStatus ? incoming : existing;
+  const resolvedStatus = statusBase.status || 'active';
+  const resolvedIsUnavailableRevert = completionBase.completed ? false : Boolean(statusBase.isUnavailableRevert);
+  const resolvedUnavailableBy = statusBase.unavailableBy ?? null;
+  const resolvedUnavailableAt = statusBase.unavailableAt ?? null;
 
   // 4. Compose merged canonical item
   const merged: GroceryItem = {
@@ -85,8 +95,8 @@ export function resolveItemConflict(existing: GroceryItem, incoming: GroceryItem
     updatedAt: Math.max(existing.updatedAt || 0, incoming.updatedAt || 0, resolvedContentTime),
     status: resolvedStatus,
     isUnavailableRevert: resolvedIsUnavailableRevert,
-    unavailableBy: incoming.unavailableBy !== undefined ? incoming.unavailableBy : (existing.unavailableBy || null),
-    unavailableAt: incoming.unavailableAt !== undefined ? incoming.unavailableAt : (existing.unavailableAt || null),
+    unavailableBy: resolvedUnavailableBy,
+    unavailableAt: resolvedUnavailableAt,
   };
 
   return merged;
