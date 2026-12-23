@@ -225,7 +225,7 @@ describe('Rename & Edit List Feature Verification (EDIT_LIST_SPEC.md QA Matrix)'
     // ListSidebar trigger check
     expect(listSidebarContent).toContain('Pencil');
     expect(listSidebarContent).toContain('setEditingList(list)');
-    expect(listSidebarContent).toContain('pr-20');
+    expect(listSidebarContent).not.toContain('pr-20');
     expect(listSidebarContent).toContain('e.stopPropagation()');
 
     // EditListModal interactive controls check
