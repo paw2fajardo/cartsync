@@ -441,6 +441,153 @@ describe.sequential('WebSocket & Express Household Sync Server Verification', ()
       wsReceiver.close();
     });
 
+    it('should broadcast state object (not wrapper) on FINISH_SHOPPING_BATCH to peers and sender', async () => {
+      const wsSender = new WebSocket(WS_URL);
+      const wsReceiver = new WebSocket(WS_URL);
+
+      await Promise.all([
+        new Promise((r) => wsSender.on('open', r)),
+        new Promise((r) => wsReceiver.on('open', r)),
+      ]);
+
+      // Drain initial SYNC_STATE messages on connect
+      await new Promise((r) => setTimeout(r, 150));
+
+      const now = Date.now();
+      const completedId = `finish_completed_${now}`;
+      const uncheckedId = `finish_unchecked_${now}`;
+      const prevUnavailId = `finish_prev_unavail_${now}`;
+
+      const seedItems = [
+        {
+          id: completedId,
+          listId: 'list_supermarket',
+          name: 'Organic Bananas',
+          quantity: 1,
+          unit: 'bunch',
+          category: 'Produce',
+          completed: true,
+          completedAt: now,
+          completedBy: { deviceId: 'dev_finish', deviceName: 'Shopper Phone' },
+          addedBy: { deviceId: 'dev_finish', deviceName: 'Shopper Phone' },
+          status: 'active',
+          createdAt: now - 3000,
+          updatedAt: now,
+        },
+        {
+          id: uncheckedId,
+          listId: 'list_supermarket',
+          name: 'Sourdough Loaf',
+          quantity: 1,
+          category: 'Bakery',
+          completed: false,
+          completedAt: null,
+          completedBy: null,
+          addedBy: { deviceId: 'dev_finish', deviceName: 'Shopper Phone' },
+          status: 'active',
+          createdAt: now - 2000,
+          updatedAt: now - 2000,
+        },
+        {
+          id: prevUnavailId,
+          listId: 'list_supermarket',
+          name: 'Oat Milk',
+          quantity: 2,
+          category: 'Dairy & Eggs',
+          completed: false,
+          completedAt: null,
+          completedBy: null,
+          addedBy: { deviceId: 'dev_finish', deviceName: 'Shopper Phone' },
+          status: 'unavailable',
+          unavailableBy: 'Earlier Shopper',
+          unavailableAt: now - 5000,
+          createdAt: now - 6000,
+          updatedAt: now - 5000,
+        },
+      ];
+
+      for (const item of seedItems) {
+        wsSender.send(
+          JSON.stringify({
+            type: 'ITEM_UPSERT',
+            deviceId: 'dev_finish',
+            timestamp: now,
+            payload: item,
+          })
+        );
+      }
+
+      await new Promise((r) => setTimeout(r, 150));
+
+      const waitForSyncState = (socket: WebSocket) =>
+        new Promise<any>((resolve, reject) => {
+          const timeout = setTimeout(
+            () => reject(new Error('Timeout waiting for FINISH_SHOPPING_BATCH SYNC_STATE')),
+            4000
+          );
+          const onMsg = (raw: any) => {
+            const msg = JSON.parse(raw.toString());
+            if (msg.type === 'SYNC_STATE') {
+              clearTimeout(timeout);
+              socket.off('message', onMsg);
+              resolve(msg);
+            }
+          };
+          socket.on('message', onMsg);
+        });
+
+      const senderSyncPromise = waitForSyncState(wsSender);
+      const receiverSyncPromise = waitForSyncState(wsReceiver);
+
+      wsSender.send(
+        JSON.stringify({
+          type: 'FINISH_SHOPPING_BATCH',
+          deviceId: 'dev_finish',
+          timestamp: Date.now(),
+          payload: {
+            deviceName: 'Shopper Phone',
+            completedItemIds: [completedId],
+            moveRemainingToUnavailable: true,
+            uncheckedItemIds: [uncheckedId],
+            listId: 'list_supermarket',
+          },
+        })
+      );
+
+      const [senderMsg, receiverMsg] = await Promise.all([senderSyncPromise, receiverSyncPromise]);
+
+      for (const syncMsg of [senderMsg, receiverMsg]) {
+        expect(syncMsg.type).toBe('SYNC_STATE');
+        // Must broadcast the state object directly, NOT the { success, archivedCount, markedUnavailableCount, state } wrapper
+        expect(syncMsg.payload).toBeDefined();
+        expect(syncMsg.payload.state).toBeUndefined();
+        expect(syncMsg.payload.success).toBeUndefined();
+        expect(syncMsg.payload.archivedCount).toBeUndefined();
+        expect(syncMsg.payload.markedUnavailableCount).toBeUndefined();
+
+        expect(Array.isArray(syncMsg.payload.lists)).toBe(true);
+        expect(Array.isArray(syncMsg.payload.items)).toBe(true);
+
+        // Completed item must be archived/removed from items
+        expect(syncMsg.payload.items.some((i: any) => i.id === completedId)).toBe(false);
+
+        // Unchecked item moved to unavailable
+        const updatedUnchecked = syncMsg.payload.items.find((i: any) => i.id === uncheckedId);
+        expect(updatedUnchecked).toBeDefined();
+        expect(updatedUnchecked.status).toBe('unavailable');
+        expect(updatedUnchecked.unavailableBy).toBe('Shopper Phone');
+
+        // Previously unavailable item reverted to active with isUnavailableRevert flag
+        const revertedItem = syncMsg.payload.items.find((i: any) => i.id === prevUnavailId);
+        expect(revertedItem).toBeDefined();
+        expect(revertedItem.status).toBe('active');
+        expect(revertedItem.isUnavailableRevert).toBe(true);
+      }
+
+      wsSender.close();
+      wsReceiver.close();
+    });
+
     it('should answer client pings and maintain socket connectivity', async () => {
       const ws = new WebSocket(WS_URL);
       await new Promise((r) => ws.on('open', r));

@@ -886,9 +886,14 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const targetListItems = items.filter((i) => i.listId === listId);
     const completedList = targetListItems.filter((i) => i.completed);
     const uncompletedList = targetListItems.filter((i) => !i.completed && i.status !== 'unavailable');
+    const previouslyUnavailableList = targetListItems.filter((i) => !i.completed && i.status === 'unavailable');
     const completedItemIds = completedList.map((i) => i.id);
     const uncheckedItemIds = uncompletedList.map((i) => i.id);
     const now = Date.now();
+
+    for (const id of completedItemIds) {
+      locallyDeletedItemIdsRef.current.add(id);
+    }
 
     // 1. Locally archive completed items to deviceItemHistory for this device
     const newHistories: DeviceItemHistory[] = [];
@@ -913,44 +918,50 @@ export const GroceryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setDeviceItemHistory(refreshed);
     }
 
-    // 2. Perform optimistic local state updates
-    setItems((prev) => {
-      let next = prev.filter((i) => !completedItemIds.includes(i.id));
+    // Compute status transitions for remaining items (matching server executeFinishShoppingBatch):
+    // - Optionally mark unchecked active items as unavailable
+    // - Revert only previously unavailable items back to active with isUnavailableRevert = true
+    const updatedItemsMap = new Map<string, GroceryItem>();
 
-      if (moveRemainingToUnavailable && uncheckedItemIds.length > 0) {
-        next = next.map((i) => {
-          if (uncheckedItemIds.includes(i.id)) {
-            return {
-              ...i,
-              status: 'unavailable',
-              unavailableBy: device.name,
-              unavailableAt: now,
-              updatedAt: now,
-            };
-          }
-          return i;
+    if (moveRemainingToUnavailable && uncompletedList.length > 0) {
+      for (const item of uncompletedList) {
+        updatedItemsMap.set(item.id, {
+          ...item,
+          status: 'unavailable',
+          unavailableBy: device.name,
+          unavailableAt: now,
+          updatedAt: now,
         });
       }
+    }
 
-      // Revert all unavailable items back to active list with isUnavailableRevert = true
-      next = next.map((i) => {
-        if (i.listId === listId && i.status === 'unavailable') {
-          return {
-            ...i,
-            status: 'active',
-            isUnavailableRevert: true,
-            unavailableBy: null,
-            unavailableAt: null,
-            updatedAt: now,
-          };
-        }
-        return i;
+    for (const item of previouslyUnavailableList) {
+      updatedItemsMap.set(item.id, {
+        ...item,
+        status: 'active',
+        isUnavailableRevert: true,
+        unavailableBy: null,
+        unavailableAt: null,
+        updatedAt: now,
       });
+    }
 
-      return next;
-    });
+    // 2. Perform optimistic local state updates
+    setItems((prev) =>
+      prev
+        .filter((i) => !completedItemIds.includes(i.id))
+        .map((i) => updatedItemsMap.get(i.id) ?? i)
+    );
 
-    // 3. Broadcast batch to WebSocket server
+    // 3. Persist item deletions and status updates to IndexedDB/localStorage
+    for (const id of completedItemIds) {
+      await deleteItemFromStorage(id);
+    }
+    for (const updatedItem of updatedItemsMap.values()) {
+      await idbSaveItem(updatedItem);
+    }
+
+    // 4. Broadcast batch to WebSocket server
     syncClient.broadcastFinishShoppingBatch({
       deviceName: device.name,
       completedItemIds,
