@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -1046,7 +1047,11 @@ export class CartSyncDatabase {
   verifyAdminPin(pinHash) {
     const row = this.db.prepare("SELECT value FROM settings WHERE key = 'admin_pin_hash'").get();
     if (!row || !row.value) return true; // No admin pin configured, anyone can act as admin
-    return row.value === pinHash;
+    if (typeof pinHash !== 'string' || typeof row.value !== 'string') return false;
+    const expectedBuf = Buffer.from(row.value, 'utf8');
+    const actualBuf = Buffer.from(pinHash, 'utf8');
+    if (expectedBuf.length !== actualBuf.length) return false;
+    return crypto.timingSafeEqual(expectedBuf, actualBuf);
   }
 
   syncState({ lists, items, device, autoListRules, householdName, deviceItemHistory }) {

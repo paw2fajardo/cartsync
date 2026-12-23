@@ -468,6 +468,14 @@ wss.on('connection', (ws, req) => {
 
         case 'ADMIN_PIN_UPDATE': {
           if (payload) {
+            const state = cartSyncDb.getState();
+            if (state.adminPinConfigured && !cartSyncDb.verifyAdminPin(payload.currentPinHash)) {
+              ws.send(JSON.stringify({
+                type: 'ADMIN_PIN_UPDATE_ERROR',
+                error: 'Invalid current admin PIN',
+              }));
+              break;
+            }
             cartSyncDb.setAdminPin(payload.pinHash || null);
             sendAck();
             broadcast({
