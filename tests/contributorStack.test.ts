@@ -134,4 +134,86 @@ describe('Multi-Device Contributor Badges & Decrement Stack (LIFO)', () => {
     expect(res4.shouldDelete).toBe(true);
     expect(res4.updatedItem).toBeNull();
   });
+
+  it('keeps original creator ownership during normal LIFO pops and does not mutate input item', () => {
+    const item: GroceryItem = {
+      id: 'item_oatmilk',
+      listId: 'list_supermarket',
+      name: 'Oat Milk',
+      quantity: 4, // 2 (author) + 2 (mom)
+      category: 'Dairy & Eggs',
+      completed: false,
+      completedAt: null,
+      completedBy: null,
+      addedBy: authorDevice,
+      contributors: [
+        { deviceId: 'dev_mom_phone', deviceName: "Mom's iPhone", color: '#ec4899', count: 2 },
+      ],
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+
+    const res1 = popContributor(item, 1);
+    expect(res1.shouldDelete).toBe(false);
+    expect(res1.updatedItem?.addedBy).toEqual(authorDevice);
+    expect(res1.updatedItem?.contributors?.[0].count).toBe(1);
+    // Input item contributors must not be mutated in place
+    expect(item.contributors?.[0].count).toBe(2);
+
+    // Pop remaining contributor and one of creator's units
+    const res2 = popContributor(res1.updatedItem!, 2);
+    expect(res2.shouldDelete).toBe(false);
+    expect(res2.updatedItem?.quantity).toBe(1);
+    expect(res2.updatedItem?.contributors).toEqual([]);
+    expect(res2.updatedItem?.addedBy).toEqual(authorDevice);
+  });
+
+  it('shifts primary ownership (addedBy) to next contributor when creator allocation is exhausted', () => {
+    // Creator allocation is exhausted (quantity 3 === sum of contributors 1 + 2)
+    const item: GroceryItem = {
+      id: 'item_oatmilk',
+      listId: 'list_supermarket',
+      name: 'Oat Milk',
+      quantity: 3,
+      category: 'Dairy & Eggs',
+      completed: false,
+      completedAt: null,
+      completedBy: null,
+      addedBy: authorDevice,
+      contributors: [
+        { deviceId: 'dev_dad_phone', deviceName: 'Dad Phone', color: '#3b82f6', count: 1 },
+        { deviceId: 'dev_mom_phone', deviceName: "Mom's iPhone", color: '#ec4899', count: 2 },
+      ],
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+
+    // Decrement 1: mom drops 2 -> 1, remaining creator allocation is 2 - (1 + 1) = 0 -> Dad becomes primary owner
+    const res = popContributor(item, 1);
+    expect(res.shouldDelete).toBe(false);
+    expect(res.updatedItem?.quantity).toBe(2);
+    expect(res.updatedItem?.addedBy).toEqual(dadPhone);
+    expect(res.updatedItem?.contributors).toEqual([
+      { deviceId: 'dev_mom_phone', deviceName: "Mom's iPhone", color: '#ec4899', count: 1 },
+    ]);
+
+    // Single remaining contributor with exhausted creator allocation and missing deviceName
+    const singleContributorItem: GroceryItem = {
+      ...item,
+      quantity: 2,
+      addedBy: authorDevice,
+      contributors: [
+        { deviceId: 'dev_guest', count: 2 },
+      ],
+    };
+
+    const resSingle = popContributor(singleContributorItem, 1);
+    expect(resSingle.shouldDelete).toBe(false);
+    expect(resSingle.updatedItem?.quantity).toBe(1);
+    expect(resSingle.updatedItem?.addedBy).toEqual({
+      deviceId: 'dev_guest',
+      deviceName: 'Household',
+    });
+    expect(resSingle.updatedItem?.contributors).toEqual([]);
+  });
 });

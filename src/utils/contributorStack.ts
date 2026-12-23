@@ -62,11 +62,13 @@ export function pushContributor(
  *
  * Rules:
  * - If total quantity drops to <= 0, `shouldDelete` is true.
- * - Pops from the most recent incrementing contributor in `contributors`.
+ * - Pops from the most recent incrementing contributor in `contributors` first (LIFO).
  * - When a contributor's count reaches 0, their record is removed completely from the stack.
- * - When all contributor records are exhausted, decrements the original creator's allocation.
- * - If the original creator's allocation is exhausted but contributors remain, shifts primary
- *   ownership (`addedBy`) to the next contributor.
+ * - When all contributor records are exhausted, decrements the original creator's allocation
+ *   (so in normal LIFO flows, the creator keeps ownership while `quantity > 0`).
+ * - If the original creator's remaining allocation (`newTotalQty - sum(contributors)`) is
+ *   exhausted (`<= 0`) while contributors remain, shifts primary ownership (`addedBy`) to
+ *   the next contributor in the stack.
  */
 export function popContributor(
   item: GroceryItem,
@@ -81,7 +83,7 @@ export function popContributor(
   }
 
   const now = Date.now();
-  const contributors = item.contributors ? [...item.contributors] : [];
+  const contributors = item.contributors ? item.contributors.map((c) => ({ ...c })) : [];
 
   let remainingToDecrement = decrementQty;
 
@@ -99,9 +101,28 @@ export function popContributor(
     }
   }
 
+  let addedBy: DeviceRef = item.addedBy;
+
+  // If the original creator's allocation is exhausted while contributors remain,
+  // shift primary ownership (`addedBy`) to the oldest remaining contributor.
+  while (contributors.length > 0) {
+    const contributorsTotal = contributors.reduce((sum, c) => sum + c.count, 0);
+    if (newTotalQty - contributorsTotal > 0) {
+      break;
+    }
+
+    const nextOwner = contributors.shift()!;
+    addedBy = {
+      deviceId: nextOwner.deviceId,
+      deviceName: nextOwner.deviceName || 'Household',
+      ...(nextOwner.color !== undefined ? { color: nextOwner.color } : {}),
+    };
+  }
+
   return {
     updatedItem: {
       ...item,
+      addedBy,
       quantity: newTotalQty,
       contributors,
       contentUpdatedAt: now,
