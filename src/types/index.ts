@@ -115,9 +115,12 @@ export interface SyncMessage {
     | 'DEVICE_PING'
     | 'DEVICE_LIST'
     | 'DEVICE_DELETE'
-    | 'FINISH_SHOPPING_BATCH';
+    | 'FINISH_SHOPPING_BATCH'
+    | 'ACK';
   deviceId: string;
   timestamp: number;
+  messageId?: string;
+  ok?: boolean;
   payload?: any;
 }
 

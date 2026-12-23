@@ -41,6 +41,7 @@ class SyncClient {
   private isExplicitlyOffline = false;
   private authToken: string = typeof window !== 'undefined' ? localStorage.getItem('cartsync_auth_token') || '' : '';
   private pendingQueue: SyncMessage[] = [];
+  private inFlightOutboxIds: Set<string> = new Set();
   private onReconnectCallbacks: Set<() => void> = new Set();
 
   public getAuthToken(): string {
@@ -217,6 +218,7 @@ class SyncClient {
 
       socket.onclose = () => {
         this.ws = null;
+        this.inFlightOutboxIds.clear();
         if (!navigator.onLine) {
           this.setStatus('offline');
         } else {
@@ -349,6 +351,13 @@ class SyncClient {
           );
         }
         break;
+
+      case 'ACK':
+        if (msg.messageId) {
+          removeFromOutbox(msg.messageId);
+          this.inFlightOutboxIds.delete(msg.messageId);
+        }
+        break;
     }
   }
 
@@ -384,7 +393,7 @@ class SyncClient {
       this.ws.send(JSON.stringify(msg));
     } else {
       // Buffer outgoing mutation messages to send as soon as connection is re-established
-      if (msg.type !== 'DEVICE_PING') {
+      if (msg.type !== 'DEVICE_PING' && msg.type !== 'ACK') {
         // Prevent unbounded queue growth (cap at 100 most recent mutations)
         if (this.pendingQueue.length > 100) {
           this.pendingQueue.shift();
@@ -397,7 +406,12 @@ class SyncClient {
           msg.type === 'ITEM_DELETE' ||
           msg.type === 'LIST_UPSERT' ||
           msg.type === 'LIST_DELETE' ||
-          msg.type === 'FINISH_SHOPPING_BATCH'
+          msg.type === 'FINISH_SHOPPING_BATCH' ||
+          msg.type === 'AUTO_LIST_RULE_UPSERT' ||
+          msg.type === 'AUTO_LIST_RULE_DELETE' ||
+          msg.type === 'HOUSEHOLD_NAME_UPDATE' ||
+          msg.type === 'ADMIN_PIN_UPDATE' ||
+          msg.type === 'DEVICE_DELETE'
         ) {
           addToOutbox({
             type: msg.type,
@@ -483,13 +497,15 @@ class SyncClient {
     if (queue.length === 0) return;
 
     for (const item of queue) {
+      if (this.inFlightOutboxIds.has(item.id)) continue;
+      this.inFlightOutboxIds.add(item.id);
       this.send({
         type: item.type,
         deviceId: this.currentDevice ? this.currentDevice.id : 'unknown',
         timestamp: item.createdAt || Date.now(),
+        messageId: item.id,
         payload: item.payload,
       });
-      removeFromOutbox(item.id);
     }
   }
 
